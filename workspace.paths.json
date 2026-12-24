@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "project": "BiLiMusic",
+  "paths": {
+    "studio": "../..",
+    "platform": "../../platform",
+    "build": "../../local/build/BiLiMusic",
+    "artifacts": "../../local/artifacts/BiLiMusic",
+    "testRuntime": "../../local/runtime/BiLiMusic",
+    "cache": "../../local/cache/BiLiMusic",
+    "instance": "../../instances/BiLiMusic"
+  }
+}

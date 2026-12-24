@@ -1,0 +1,14 @@
+{
+  "name": "bilimusic-workspace",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "doctor": "node scripts/workspace.mjs doctor",
+    "get": "node scripts/workspace.mjs get",
+    "check": "node scripts/workspace.mjs analyze",
+    "test": "node scripts/workspace.mjs test",
+    "windows:dev": "node scripts/workspace.mjs run windows",
+    "windows:build": "node scripts/workspace.mjs build windows",
+    "windows:smoke": "node scripts/workspace.mjs smoke windows"
+  }
+}

@@ -1,0 +1,11 @@
+name: studio_lyrics
+description: Portable lyrics parsing, timing, and explicit provider queries for native clients.
+version: 0.1.3
+publish_to: none
+environment:
+  sdk: '>=3.10.0 <4.0.0'
+dependencies:
+  dio: ^5.11.1
+dev_dependencies:
+  test: ^1.25.0
+  lints: ^6.0.0

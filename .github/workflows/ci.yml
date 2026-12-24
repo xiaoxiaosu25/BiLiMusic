@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  windows:
+    name: Windows x64
+    runs-on: windows-2022
+    timeout-minutes: 30
+    env:
+      FLUTTER_SUPPRESS_ANALYTICS: 'true'
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.15.0'
+          package-manager-cache: false
+
+      - name: Install Flutter SDK
+        run: |
+          $version = (Get-Content -LiteralPath .flutter-version -Raw).Trim()
+          if ($version -notmatch '\A[0-9]+\.[0-9]+\.[0-9]+\z') {
+            throw '.flutter-version must contain one stable version number.'
+          }
+          $file = "flutter_windows_${version}-stable.zip"
+          $archive = Join-Path $env:RUNNER_TEMP $file
+          $url = "https://storage.googleapis.com/flutter_infra_release/releases/stable/windows/$file"
+          Invoke-WebRequest -Uri $url -OutFile $archive -ProgressAction SilentlyContinue
+          tar -xf $archive -C $env:RUNNER_TEMP
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item -LiteralPath $archive
+          $bin = Join-Path $env:RUNNER_TEMP 'flutter/bin'
+          if (-not (Test-Path -LiteralPath (Join-Path $bin 'flutter.bat') -PathType Leaf)) {
+            throw 'The Flutter SDK archive did not contain flutter/bin/flutter.bat.'
+          }
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value $bin -Encoding utf8
+
+      - name: Install dependencies
+        run: node scripts/workspace.mjs get
+
+      - name: Analyze
+        run: node scripts/workspace.mjs analyze
+
+      - name: Test Node and Flutter
+        run: node scripts/workspace.mjs test
+
+      - name: Build Windows Release
+        run: node scripts/workspace.mjs build windows

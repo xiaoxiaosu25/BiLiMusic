@@ -1,0 +1,9 @@
+name: studio_player
+description: Host-neutral queue and sleep policy for native playback hosts.
+version: 0.1.4
+publish_to: none
+environment:
+  sdk: '>=3.10.0 <4.0.0'
+dev_dependencies:
+  test: ^1.25.0
+  lints: ^6.0.0

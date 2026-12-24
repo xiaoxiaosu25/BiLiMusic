@@ -1,0 +1,30 @@
+{
+  "format": "studio-dart-inputs",
+  "version": 1,
+  "exportedAt": "2026-12-23T17:00:15.334Z",
+  "packages": [
+    {
+      "name": "studio_player",
+      "version": "0.1.4",
+      "source": "platform/packages/audio-video/player/dart",
+      "input": "vendor/studio_player"
+    },
+    {
+      "name": "studio_lyrics",
+      "version": "0.1.3",
+      "source": "platform/packages/audio-video/lyrics/dart",
+      "input": "vendor/studio_lyrics"
+    },
+    {
+      "name": "studio_music_sources",
+      "version": "0.4.10",
+      "source": "platform/packages/audio-video/music-sources/dart",
+      "input": "vendor/studio_music_sources",
+      "base": "0.4.8",
+      "modules": [
+        "lib/src/song_match.dart",
+        "lib/src/bilibili.dart"
+      ]
+    }
+  ]
+}
