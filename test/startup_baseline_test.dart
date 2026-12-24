@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:bilimusic/app_state.dart';
+import 'package:bilimusic/data/credentials.dart';
 import 'package:bilimusic/data/library_store.dart';
 import 'package:bilimusic/playback/controller.dart';
 import 'package:bilimusic/playback/models.dart';
@@ -9,9 +11,11 @@ import 'package:bilimusic/playback/resolver.dart';
 import 'package:bilimusic/playback/playback_source.dart';
 import 'package:bilimusic/playback/startup_trace.dart';
 import 'package:bilimusic/validation/browse_fixture.dart';
+import 'package:bilimusic/validation/smoke.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/foundation.dart';
+import 'package:studio_lyrics/studio_lyrics.dart';
 import 'package:studio_music_sources/studio_music_sources.dart';
 
 import 'test_support.dart';
@@ -41,10 +45,142 @@ class _Restricted extends BrowseFixtureAdapter {
   }
 }
 
+class _Search412Adapter extends BrowseFixtureAdapter {
+  bool blocked = true;
+  int searchCalls = 0;
+  int activateCalls = 0;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions request,
+    Stream<Uint8List>? body,
+    Future<void>? cancelFuture,
+  ) {
+    if (request.uri.path.endsWith('/search/type')) {
+      searchCalls++;
+      if (blocked) {
+        return Future.value(
+          ResponseBody.fromString(
+            '{"code":-412,"message":"blocked"}',
+            412,
+            headers: {
+              'retry-after': ['30'],
+            },
+          ),
+        );
+      }
+    }
+    if (request.uri.path.contains('ExClimbWuzhi')) activateCalls++;
+    return super.fetch(request, body, cancelFuture);
+  }
+}
+
 class _BadOutput extends TestEngine {
   @override
   Future<void> open(AudioLease source) async =>
       throw const SourceException('audio-output', 'private-body');
+}
+
+class _OfflineAdapter implements HttpClientAdapter {
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async => ResponseBody.fromString('{}', 404);
+
+  @override
+  void close({bool force = false}) {}
+}
+
+class _ProgressEngine extends TestEngine {
+  @override
+  Future<void> play() async {
+    await super.play();
+    Future<void>.delayed(const Duration(milliseconds: 30), () {
+      position = const Duration(milliseconds: 700);
+      positionEvents.add(position);
+    });
+  }
+}
+
+class _FakeSearchSource extends PlaybackSource {
+  _FakeSearchSource({required this.failSearch})
+    : super(
+        http: Dio()..httpClientAdapter = _OfflineAdapter(),
+      );
+  final bool failSearch;
+  int metadataCalls = 0;
+  int prepareCalls = 0;
+  SourceRef? lastPreparedRef;
+
+  static const part1 = MediaEntry(
+    ref: SourceRef('BV1TEST00001', cid: '101'),
+    title: 'P1',
+  );
+  static const part2 = MediaEntry(
+    ref: SourceRef('BV1TEST00001', cid: '201'),
+    title: 'P2',
+  );
+
+  @override
+  Future<SourcePage<MediaEntry>> searchVideos(
+    String query, {
+    int page = 1,
+    int pageSize = 30,
+    String order = 'totalrank',
+    bool musicOnly = true,
+    CancelToken? cancelToken,
+  }) async {
+    if (failSearch) {
+      throw const SourceException(
+        'restricted',
+        'B站请求被临时拦截（HTTP 412）',
+        code: 412,
+        retryAfter: Duration(seconds: 30),
+      );
+    }
+    return const SourcePage([
+      MediaEntry(ref: SourceRef('BV1TEST00001'), title: '候选一'),
+    ], total: 1);
+  }
+
+  @override
+  Future<MediaEntry> metadata(
+    SourceRef ref, {
+    CancelToken? cancelToken,
+    bool fresh = false,
+  }) async {
+    metadataCalls++;
+    return const MediaEntry(
+      ref: SourceRef('BV1TEST00001'),
+      title: '多P测试',
+      parts: [part1, part2],
+    );
+  }
+
+  @override
+  Future<PreparedAudio> prepare(
+    SourceRef ref, {
+    AudioQuality quality = AudioQuality.automatic,
+    String? formatId,
+    CancelToken? cancelToken,
+    bool checkPrefix = false,
+  }) async {
+    prepareCalls++;
+    lastPreparedRef = ref;
+    return PreparedAudio(
+      ref.cid == '201' ? part2 : part1,
+      const AudioTrack(
+        id: '30280',
+        codec: 'mp4a.40.2',
+        mimeType: 'audio/mp4',
+        bitrate: 128000,
+        url: 'https://cdn.invalid/audio.m4s',
+      ),
+      headers: const {},
+    );
+  }
 }
 
 void main() {
@@ -277,4 +413,120 @@ void main() {
     debugPrint('RESTRICTED calls=${adapter.denied}');
     expect(adapter.denied, 1);
   });
+
+  test('非启动区搜索 412 立即进入冷却：首败仅 1 次请求、不重放激活，冷却期零出网且到期恢复', () async {
+    var now = DateTime.utc(2026, 1, 1, 12);
+    final adapter = _Search412Adapter();
+    final source = PlaybackSource(
+      http: Dio()..httpClientAdapter = adapter,
+      now: () => now,
+    );
+    addTearDown(source.close);
+
+    await expectLater(
+      source.searchVideos('许嵩'),
+      throwsA(
+        isA<SourceException>()
+            .having((e) => e.kind, 'kind', 'restricted')
+            .having((e) => e.code, 'code', 412),
+      ),
+    );
+    expect(source.restriction, isNotNull, reason: '搜索 412 后必须建立冷却');
+    expect(source.restriction!.retryAfter, const Duration(seconds: 30));
+    expect(adapter.searchCalls, 1, reason: '首次 412 不得重放搜索请求');
+    expect(adapter.activateCalls, 0, reason: '冷却已生效时不得请求激活接口');
+
+    final requestsDuringCooldown = adapter.requests.length;
+    now = now.add(const Duration(seconds: 29));
+    for (final call in <Future<Object?> Function()>[
+      () => source.searchVideos('许嵩'),
+      () => source.metadata(const SourceRef('BV0000000000'), fresh: true),
+    ]) {
+      await expectLater(
+        call(),
+        throwsA(
+          isA<SourceException>()
+              .having((e) => e.kind, 'kind', 'restricted')
+              .having((e) => e.code, 'code', 412),
+        ),
+      );
+    }
+    expect(adapter.requests.length, requestsDuringCooldown);
+    expect(adapter.searchCalls, 1);
+    expect(adapter.activateCalls, 0);
+
+    now = now.add(const Duration(seconds: 1));
+    adapter.blocked = false;
+    expect(source.restriction, isNull);
+    final page = await source.searchVideos('许嵩');
+    expect(page.items, isNotEmpty);
+    expect(adapter.searchCalls, 2);
+  });
+
+  for (final failSearch in [false, true]) {
+    test('搜索点播隔离验证 runBilibiliSearchCheck（failSearch=$failSearch）', () async {
+      final dir = await Directory.systemTemp.createTemp(
+        'bili-search-check-test-',
+      );
+      final library = LibraryStore.open(':memory:');
+      final source = _FakeSearchSource(failSearch: failSearch);
+      final initialInterceptors = source.http.interceptors.length;
+      final playback = PlaybackController(
+        engine: _ProgressEngine(),
+        resolver: DevicePlaybackResolver(source, library),
+        library: library,
+      );
+      final app = AppState(
+        library: library,
+        playback: playback,
+        source: source,
+        catalogues: CatalogueClient(
+          http: Dio()..httpClientAdapter = _OfflineAdapter(),
+        ),
+        lyricsClient: LyricsClient(
+          http: Dio()..httpClientAdapter = _OfflineAdapter(),
+        ),
+        vault: IsolatedCredentialVault(),
+        dataDirectory: dir.path,
+      );
+      addTearDown(() async {
+        await app.shutdown(persistQueue: false);
+        app.dispose();
+        if (await dir.exists()) await dir.delete(recursive: true);
+      });
+      await app.initialize(loadRemote: false);
+      app.finishStartup();
+
+      final report = await runBilibiliSearchCheck(app, const []);
+      final steps = report['steps'] as Map<String, dynamic>;
+      expect(source.http.interceptors.length, initialInterceptors);
+      expect(jsonEncode(report), isNot(contains('https://')));
+      if (failSearch) {
+        expect(report['success'], isFalse);
+        expect(report['failureStep'], 'search');
+        expect(steps['search']['status'], 'failed');
+        expect(steps['search']['error']['kind'], 'restricted');
+        expect(steps['search']['error']['code'], 412);
+        expect(steps['metadata']['status'], 'notReached');
+        expect(steps['play']['status'], 'notReached');
+        expect(source.metadataCalls, 0);
+        expect(source.prepareCalls, 0);
+        expect(report['audible'], isFalse);
+      } else {
+        expect(report['failureStep'], isNull, reason: jsonEncode(report));
+        expect(report['success'], isTrue, reason: jsonEncode(report));
+        expect(steps['search']['status'], 'passed');
+        expect(steps['metadata']['status'], 'passed');
+        expect(steps['metadata']['chosenCid'], '201');
+        expect(steps['play']['status'], 'passed');
+        expect(source.metadataCalls, 1);
+        expect(source.prepareCalls, 1);
+        expect(source.lastPreparedRef!.cid, '201');
+        expect(report['audible'], isTrue);
+        expect(report['decodedAudio'], isTrue);
+        expect(report['positionMs'], greaterThanOrEqualTo(500));
+        expect(report['selection']['exactPartCommitted'], isTrue);
+      }
+    });
+  }
 }

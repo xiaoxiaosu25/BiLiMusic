@@ -9,6 +9,7 @@ import 'package:bilimusic/data/favorite_sync.dart';
 import 'package:bilimusic/data/library_store.dart';
 import 'package:bilimusic/data/maintenance_models.dart';
 import 'package:bilimusic/data/models.dart';
+import 'package:bilimusic/data/search_policy.dart';
 import 'package:bilimusic/data/settings.dart';
 import 'package:bilimusic/playback/controller.dart';
 import 'package:bilimusic/playback/models.dart';
@@ -117,8 +118,22 @@ void main() {
       app.dispose();
     });
     pc.setQuality(AudioQuality.dataSaver);
+    final originalDiscovery = app.discoveryConfig;
+    app.setDiscoveryConfig(originalDiscovery.copyWith(chartsEnabled: false));
+    app.setPreference(
+      'searchConfig',
+      const SearchConfig(filterByDefault: false).toJson(),
+    );
+    app.setPreference('lyricsFontSize', 34);
     final backup = await lib.exportBackup();
     pc.setQuality(AudioQuality.automatic);
+    app.setDiscoveryConfig(originalDiscovery);
+    app.setPreference('searchConfig', const SearchConfig().toJson());
+    app.setPreference('lyricsFontSize', 24);
+    app.previewFontSize(30);
+    expect(app.searchShowAll, isFalse);
+    expect(app.lyricsFontSize, 30);
+    app.page = AppPage.charts;
     const b = PlaybackItem(title: 'B');
     await pc.playItems([const PlaybackItem(title: 'A'), b]);
     app.saveQueue();
@@ -138,6 +153,10 @@ void main() {
     expect(app.needsImportReload, isTrue);
     expect(app.globalError, contains('已导入'));
     expect(pc.quality, AudioQuality.dataSaver);
+    expect(app.page, AppPage.discover);
+    expect(app.discoveryConfig.chartsEnabled, isFalse);
+    expect(app.searchShowAll, isFalse);
+    expect(app.lyricsFontSize, 34);
     expect(store.preference<Object?>('queue', null), isNull);
     await app.reloadAfterImport();
     expect(engine.active, isNull);

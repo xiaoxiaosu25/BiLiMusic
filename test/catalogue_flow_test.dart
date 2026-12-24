@@ -10,6 +10,7 @@ import 'package:bilimusic/data/library_store.dart';
 import 'package:bilimusic/data/models.dart';
 import 'package:bilimusic/playback/controller.dart';
 import 'package:bilimusic/playback/models.dart';
+import 'package:bilimusic/data/artwork_cache.dart' show dataArtworkBytes;
 import 'package:bilimusic/ui/artwork_image.dart';
 import 'package:bilimusic/ui/song_dialog.dart';
 import 'package:bilimusic/ui/theme.dart';

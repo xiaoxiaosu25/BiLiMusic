@@ -345,7 +345,13 @@ void main() {
 
       await tester.tap(find.byTooltip('打开正在播放'));
       await _pumpFor(tester, const Duration(milliseconds: 500));
-      expect(find.text('正在播放'), findsOneWidget);
+      expect(find.byType(PlayingPage), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('playing-source-context')),
+        findsOneWidget,
+      );
+      expect(find.text('正在播放'), findsNothing);
+      expect(find.textContaining(playback.title), findsOneWidget);
       await _capture(binding, tester, '05-playing', screenshots);
 
       await tester.tap(find.text('歌词').last);

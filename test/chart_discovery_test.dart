@@ -111,6 +111,34 @@ class _UnclassifiedPosts extends BilibiliClient {
   }
 }
 
+class _PendingFollowPosts extends BilibiliClient {
+  final started = Completer<void>();
+  final release = Completer<void>();
+  var reads = 0;
+  CancelToken? pendingToken;
+
+  @override
+  Future<SourcePage<MediaEntry>> creatorVideos(
+    String mid, {
+    int page = 1,
+    CancelToken? cancelToken,
+  }) async {
+    if (++reads == 2) {
+      pendingToken = cancelToken;
+      started.complete();
+      await release.future;
+    }
+    return SourcePage([
+      MediaEntry(
+        ref: SourceRef('BV1GJ411x7h7', cid: '$reads'),
+        title: '已读取投稿 $reads',
+        uploaderId: mid,
+        board: 31,
+      ),
+    ], page: page);
+  }
+}
+
 AppState _openApp(CatalogueClient catalogues, {BilibiliClient? source}) {
   final root = Directory(
     Platform.environment['BILIMUSIC_TEST_RUNTIME'] ?? Directory.systemTemp.path,
@@ -391,5 +419,36 @@ void main() {
     expect(app.followPicks.every((entry) => entry.ref.cid == '11'), isTrue);
     app.drawFollowPicks();
     expect(source.metadataRequests, hasLength(24));
+  });
+
+  test('替换备份后清理旧关注精选和动态，旧请求无法回填', () async {
+    final source = _PendingFollowPosts();
+    final app = _openApp(
+      _FixtureCatalogues((_, _) async => throw StateError('Unexpected chart')),
+      source: source,
+    );
+    final library = app.library;
+    library.setFollow(const Creator('43', '备份中的作者'), true);
+    final backup = await library.exportBackup();
+    library.setFollow(const Creator('43', '备份中的作者'), false);
+    library.setFollow(const Creator('42', '旧关注作者'), true);
+    await app.loadFollowUpdates();
+    expect(app.followPicks.single.uploaderId, '42');
+    expect(app.followUpdates.data?.single.uploaderId, '42');
+
+    final pending = app.loadFollowUpdates();
+    await source.started.future;
+    await app.importBackup(await library.previewImport(backup, replace: true));
+    expect(app.needsImportReload, isFalse, reason: app.globalError);
+    expect(app.follows.single.id, '43');
+    await Future<void>.delayed(Duration.zero);
+    expect(source.pendingToken?.isCancelled, isTrue);
+    expect(app.followUpdates.busy, isFalse);
+    expect(app.followPicks, isEmpty);
+    expect(app.followUpdates.data, isEmpty);
+    source.release.complete();
+    await pending;
+    expect(app.followUpdates.data, isEmpty);
+    expect(app.followPicks, isEmpty);
   });
 }

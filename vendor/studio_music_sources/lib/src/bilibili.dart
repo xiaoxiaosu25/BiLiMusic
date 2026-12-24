@@ -422,6 +422,10 @@ class BilibiliClient {
       if (CancelToken.isCancel(error)) {
         throw const SourceException('cancelled', '请求已取消');
       }
+      // Host cooldown interceptors reject locally with the original SourceException
+      // attached to DioException.error. Preserve its kind, code and retryAfter.
+      final inner = error.error;
+      if (inner is SourceException) throw inner;
       if ([
         DioExceptionType.connectionTimeout,
         DioExceptionType.receiveTimeout,

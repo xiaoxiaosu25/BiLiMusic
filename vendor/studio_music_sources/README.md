@@ -1,6 +1,6 @@
 # Dart 音乐来源
 
-版本：0.4.10 · 2026-12-24
+版本：0.4.11 · 2026-12-24
 
 首个原生 Flutter 消费者为 BiLiMusic。公共来源在此唯一维护并独立验证，产品显式消费固定制品。
 
@@ -28,7 +28,7 @@ API Cookie 仅用于 B站 API/扫码端口；音频交付仅附 User-Agent/Refer
 
 独立检查：`dart pub get`、`dart analyze`、`dart test`。真实账号与远端写操作由消费者的用户手动验收。现有 TypeScript/Node 包及消费者保持原固定版本。
 
-`prepare(checkPrefix: true)` 显式检查同一格式候选的前 32 KiB，最多三个地址、12 秒总预算；识别音频容器前段，拒绝错误页面／错误范围，取消释放读取。同格式备用地址成功后保留 ID／规格，不自动更换音轨。前段检查不保证整曲解码，宿主须继续核对实际原生打开。默认不启用该检查，消费者显式选择。
+`prepare(checkPrefix: true)` 显式检查同一格式候选的前 32 KiB，最多三个地址、12 秒总预算；识别音频容器前段，拒绝错误页面／错误范围，取消释放读取。同格式备用地址仅在非限制类失败（错误页面、范围不符、传输失败等）后尝试，成功后保留 ID／规格，不自动更换音轨；遇 HTTP 412／429 或宿主冷却拦截器返回的 `restricted`／`rate-limited` 立即抛出原限制错误（保留 `code` 与 `retryAfter`），不再读取备用 CDN。宿主冷却拦截器经 `DioException.error` 传入的 `SourceException` 在 API 读取中原样保留，不误报为网络错误。前段检查不保证整曲解码，宿主须继续核对实际原生打开。默认不启用该检查，消费者显式选择。
 
 `YoutubeClient` 默认关闭，由宿主显式提供已安装的 yt-dlp 路径和可选 Node runtime；不安装或捆绑工具，不读取工具配置、Cookie 或缓存。公开视频搜索、详情、公开歌单和作者投稿／歌单复用同一工具端口，最多两个在途读取；取流的同一取消令牌与代次覆盖工具解析和音频前段检查，关闭／重配置丢弃旧代次，关闭等待读取释放。所选格式的匿名 User-Agent、Referer、Origin、Accept 和 Accept-Language 可用于交付；凭据头不进入音频租约。歌单保留 `VideoCollection.provider` 与来源键，异常列表、身份和数值报告上游资料错误。
 

@@ -1,4 +1,4 @@
-part of 'app_state.dart';
+part of '../app_state.dart';
 
 typedef SearchIdentity = ({
   String provider,

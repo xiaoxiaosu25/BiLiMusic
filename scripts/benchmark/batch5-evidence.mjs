@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {root, paths, preparePaths} from './workspace-paths.mjs';
+import {root, paths, preparePaths} from '../workspace-paths.mjs';
 
 const rounded = number => Math.round(number * 1000) / 1000;
 function stats(values) {

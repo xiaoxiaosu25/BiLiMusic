@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:bilimusic/app_state.dart';
 import 'package:bilimusic/data/chart_discovery.dart';
@@ -20,6 +21,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart'
     show debugDefaultTargetPlatformOverride;
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -404,6 +406,46 @@ void main() {
       ]).isolated,
       isTrue,
     );
+    final searchCheck = StartupOptions.parse([
+      '--bilibili-search-check',
+      '--data-dir=D:/tmp',
+      '--report=D:/tmp/report.json',
+      '--verification-audio-output=null',
+    ]);
+    expect(searchCheck.isolated, isTrue);
+    expect(searchCheck.bilibiliSearchCheck, isTrue);
+    expect(searchCheck.verificationAudioOutput, 'null');
+    for (final invalid in [
+      ['--bilibili-search-check'],
+      ['--bilibili-search-check', '--data-dir=D:/tmp'],
+      ['--bilibili-search-check', '--report=D:/tmp/report.json'],
+      [
+        '--bilibili-search-check',
+        '--smoke',
+        '--data-dir=D:/tmp',
+        '--report=D:/tmp/report.json',
+      ],
+      [
+        '--bilibili-search-check',
+        '--ui-check',
+        '--data-dir=D:/tmp',
+        '--report=D:/tmp/report.json',
+      ],
+      [
+        '--bilibili-search-check',
+        '--data-dir=D:/tmp',
+        '--report=D:/tmp/report.json',
+        '--screenshots=D:/tmp/shots',
+      ],
+      [
+        '--bilibili-search-check',
+        '--data-dir=D:/tmp',
+        '--report=D:/tmp/report.json',
+        '--credential-scope=review-search-123456',
+      ],
+    ]) {
+      expect(() => StartupOptions.parse(invalid), throwsArgumentError);
+    }
   });
 
   test('真人账号复验须显式资料目录和独立凭据命名空间，自动验证仍使用内存凭据', () {
@@ -721,6 +763,138 @@ void main() {
     expect(tester.widget<Slider>(seek).onChanged, isNull);
     await mouse.removePointer();
   });
+
+  for (final (layout, size, platform) in [
+    ('wide', const Size(1440, 900), TargetPlatform.windows),
+    ('narrow', const Size(840, 580), TargetPlatform.windows),
+    ('mobile', const Size(390, 844), TargetPlatform.android),
+  ]) {
+    testWidgets('$layout 播放栏、队列与完整播放页共用播放状态', (tester) async {
+      debugDefaultTargetPlatformOverride = platform;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      createApp();
+      disposeAfter(tester);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      app.setPreference('themeMode', 'dark');
+      app.setPreference('artworkStyle', 'square');
+      const cover =
+          'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+      const tracks = [
+        MediaEntry(
+          ref: SourceRef('BV1GJ411x7h7', cid: '1'),
+          title: '播放布局夹具',
+          artists: ['测试歌手'],
+          artwork: cover,
+        ),
+        MediaEntry(
+          ref: SourceRef('BV1GJ411x7h7', cid: '2'),
+          title: '第二首布局夹具',
+        ),
+      ];
+      app.saveLyrics(
+        tracks.first.ref.key,
+        '[00:00]布局对照\n[00:24]播放进度和歌词同步\n[00:48]下一行',
+        provider: '测试夹具',
+      );
+      final player = app.playback;
+      expect(
+        await player.playItems(tracks.map(PlaybackItem.source).toList()),
+        isTrue,
+      );
+      await player.pause();
+      await player.seek(const Duration(seconds: 32));
+      final selectedId = player.queue.currentId;
+      final captureKey = GlobalKey();
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: captureKey,
+          child: MusicApp(app: app),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      Future<void> capture(String view) async {
+        final path = Platform.environment['BILIMUSIC_PLAYER_SCREENSHOTS'];
+        if (path == null) return;
+        final boundary =
+            captureKey.currentContext!.findRenderObject()!
+                as RenderRepaintBoundary;
+        await tester.runAsync(() async {
+          final image = await boundary.toImage(pixelRatio: 1);
+          try {
+            final data = (await image.toByteData(
+              format: ui.ImageByteFormat.png,
+            ))!;
+            final directory = Directory(path)..createSync(recursive: true);
+            File(p.join(directory.path, '$layout-$view.png'))
+                .writeAsBytesSync(data.buffer.asUint8List());
+          } finally {
+            image.dispose();
+          }
+        });
+        expect(tester.takeException(), isNull);
+        expect(File(p.join(path, '$layout-$view.png')).existsSync(), isTrue);
+      }
+
+      final bar = find.byType(BottomPlayer);
+      Finder inBar(Finder matching) =>
+          find.descendant(of: bar, matching: matching);
+      final isMobile = platform == TargetPlatform.android;
+      final openPlayer = inBar(find.byTooltip('打开正在播放'));
+      final queue = inBar(find.byTooltip(isMobile ? '播放队列' : '打开播放队列'));
+      await capture('bar');
+      await tester.tap(queue);
+      await tester.pumpAndSettle();
+      expect(find.byType(QueuePane), findsOneWidget);
+      await capture('queue');
+      await tester.tap(find.byTooltip('关闭队列').hitTestable().last);
+      await tester.pumpAndSettle();
+      expect(find.byType(QueuePane).hitTestable(), findsNothing);
+
+      if (isMobile) {
+        await tester.drag(openPlayer, const Offset(-120, 0));
+        await tester.pumpAndSettle();
+        expect(player.title, tracks.last.title);
+        await tester.drag(openPlayer, const Offset(120, 0));
+        await tester.pumpAndSettle();
+        expect(player.queue.currentId, selectedId);
+        await player.pause();
+        await player.seek(const Duration(seconds: 32));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(openPlayer);
+      await tester.pumpAndSettle();
+      expect(find.byType(PlayingPage), findsOneWidget);
+      await capture('playing');
+      if (isMobile) {
+        await tester.drag(find.byType(PageView).last, const Offset(-320, 0));
+        await tester.pumpAndSettle();
+        expect(find.byType(LyricsPane), findsWidgets);
+        await capture('lyrics');
+        await tester.drag(find.byType(PageView).last, const Offset(320, 0));
+        await tester.pumpAndSettle();
+        await tester.drag(
+          find.byKey(const ValueKey('playing-source-context')),
+          const Offset(0, 220),
+        );
+      } else {
+        final lyric = find.byTooltip('沉浸歌词').hitTestable().last;
+        await tester.tap(lyric);
+        await tester.pumpAndSettle();
+        expect(find.byType(LyricsPane), findsWidgets);
+        await capture('lyrics');
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('返回浏览').hitTestable().last);
+      }
+      await tester.pumpAndSettle();
+      expect(find.byType(PlayingPage), findsNothing);
+      expect(openPlayer.hitTestable(), findsOneWidget);
+      expect(player.queue.currentId, selectedId);
+      expect(player.position, const Duration(seconds: 32));
+    });
+  }
 
   testWidgets('窄窗播放岛整段可打开搜索，并可从更多菜单收藏', (tester) async {
     createApp();
@@ -1147,10 +1321,7 @@ void main() {
       } else {
         final mainRect = tester.getRect(find.text(line));
         final transRect = tester.getRect(find.text(translation));
-        expect(
-          (mainRect.top + transRect.bottom) / 2,
-          closeTo(pane.dy, 1),
-        );
+        expect((mainRect.top + transRect.bottom) / 2, closeTo(pane.dy, 1));
       }
     }
 
@@ -1389,6 +1560,16 @@ void main() {
     emitNonZero = true;
     await tester.pump(const Duration(milliseconds: 120));
     expect(app.pcm.hasRecentSignal, isTrue);
+
+    app.navigate(AppPage.discover);
+    await tester.pumpAndSettle();
+    expect(find.byType(PlayingPage), findsNothing);
+    expect(app.pcm.active, isFalse);
+    expect(app.playback.playing, isTrue);
+    final readsAfterClose = readSeq;
+    await tester.pump(const Duration(seconds: 1));
+    expect(readSeq, readsAfterClose);
+    expect(tester.binding.hasScheduledFrame, isFalse);
     expect(tester.takeException(), isNull);
   });
 }

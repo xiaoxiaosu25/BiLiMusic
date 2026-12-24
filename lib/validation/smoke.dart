@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:dio/dio.dart';
 import 'package:path/path.dart' as p;
 import 'package:studio_music_sources/studio_music_sources.dart';
 import 'package:studio_player/studio_player.dart';
@@ -16,6 +17,7 @@ import '../data/library_store.dart';
 import '../platform/desktop.dart';
 import '../platform/native_window.dart';
 import '../playback/models.dart';
+import '../playback/playback_source.dart';
 
 Future<void> waitForVerification(
   bool Function() condition,
@@ -573,4 +575,339 @@ Future<void> runCloseExitProbe(
   await NativeWindow.close();
   await Future<void>.delayed(const Duration(seconds: 12));
   throw StateError('Close did not terminate the isolated native process');
+}
+
+Map<String, Object?> _safeSearchFailure(Object failure) {
+  if (failure is SourceException) {
+    return {
+      'kind': failure.kind,
+      if (failure.code != null) 'code': failure.code,
+      if (failure.retryAfter != null)
+        'retryAfterMs': failure.retryAfter!.inMilliseconds,
+    };
+  }
+  if (failure is DioException) {
+    return {
+      'type': 'DioException',
+      'dioType': failure.type.name,
+      if (failure.response?.statusCode != null)
+        'http': failure.response!.statusCode,
+      if (failure.error is SourceException) ...{
+        'kind': (failure.error as SourceException).kind,
+        if ((failure.error as SourceException).code != null)
+          'code': (failure.error as SourceException).code,
+      },
+    };
+  }
+  return {'type': failure.runtimeType.toString()};
+}
+
+/// Bounded anonymous search-to-play probe inside the real native client.
+/// Uses at most one search, one fresh metadata read of the first result and one
+/// play of its P2 (or P1). Never logs URLs, queries on the wire, headers, bodies
+/// or temporary stream addresses.
+Future<Map<String, dynamic>> runBilibiliSearchCheck(
+  AppState app,
+  List<String> uiErrors,
+) async {
+  _expect(
+    app.vault is IsolatedCredentialVault,
+    'Search check must not read system credentials',
+  );
+  _expect(
+    app.account == null && await app.vault.readBilibili() == null,
+    'Search check requires an anonymous session',
+  );
+  final player = app.playback;
+  await player.stop();
+  player.setQuality(AudioQuality.compatible);
+
+  final startedAt = DateTime.now();
+  final events = <Map<String, dynamic>>[];
+  var currentStep = 'search';
+  var apiStarted = 0, cdnStarted = 0, apiBlockedLocally = 0;
+
+  Map<String, Object?>? cooldownSnapshot() {
+    final source = app.source;
+    if (source is PlaybackSource) {
+      final limit = source.restriction;
+      if (limit != null) {
+        return {
+          'kind': limit.kind,
+          'code': ?limit.code,
+          'retryAfterMs': ?limit.retryAfter?.inMilliseconds,
+        };
+      }
+    }
+    return null;
+  }
+
+  void record(
+    RequestOptions options, {
+    required String outcome,
+    int? http,
+    SourceException? limit,
+    String? dioType,
+  }) {
+    if (options.extra['p14ProbeRecorded'] == true) return;
+    options.extra['p14ProbeRecorded'] = true;
+    final host = options.uri.host;
+    final startedUs = options.extra['p14ProbeStartedUs'] as int?;
+    final elapsedMs = startedUs == null
+        ? null
+        : (DateTime.now().microsecondsSinceEpoch - startedUs) ~/
+              Duration.microsecondsPerMillisecond;
+    if (outcome == 'local-cooldown' && host == 'api.bilibili.com') {
+      apiBlockedLocally++;
+    }
+    events.add({
+      'step': options.extra['p14ProbeStep'] as String? ?? currentStep,
+      'method': options.method,
+      'host': host,
+      'path': host == 'api.bilibili.com' ? options.uri.path : '(omitted)',
+      'outcome': outcome,
+      'http': ?http,
+      'elapsedMs': ?elapsedMs,
+      if (limit != null) ...{
+        'kind': limit.kind,
+        'code': ?limit.code,
+        'retryAfterMs': ?limit.retryAfter?.inMilliseconds,
+      },
+      'dioType': ?dioType,
+    });
+  }
+
+  final probe = InterceptorsWrapper(
+    onRequest: (options, handler) {
+      options.extra['p14ProbeStartedUs'] = DateTime.now().microsecondsSinceEpoch;
+      options.extra['p14ProbeStep'] = currentStep;
+      final host = options.uri.host;
+      if (host == 'api.bilibili.com') {
+        apiStarted++;
+      } else if (host.contains('bilivideo') || host.contains('hdslb')) {
+        cdnStarted++;
+      }
+      handler.next(options);
+    },
+    onResponse: (response, handler) {
+      record(
+        response.requestOptions,
+        outcome: 'response',
+        http: response.statusCode,
+      );
+      handler.next(response);
+    },
+    onError: (error, handler) {
+      final inner = error.error;
+      if (error.response == null &&
+          inner is SourceException &&
+          (inner.kind == 'restricted' || inner.kind == 'rate-limited')) {
+        record(error.requestOptions, outcome: 'local-cooldown', limit: inner);
+      } else if (error.response != null) {
+        record(
+          error.requestOptions,
+          outcome: 'http-error',
+          http: error.response!.statusCode,
+        );
+      } else {
+        record(
+          error.requestOptions,
+          outcome: 'transport-error',
+          dioType: error.type.name,
+        );
+      }
+      handler.next(error);
+    },
+  );
+  app.source.http.interceptors.insert(0, probe);
+
+  final steps = <String, dynamic>{
+    'search': {'status': 'notReached'},
+    'metadata': {'status': 'notReached'},
+    'play': {'status': 'notReached'},
+  };
+  String? failureStep;
+  MediaEntry? chosenPart;
+  Map<String, dynamic>? startupTrace;
+  var opened = false, audible = false, decodedAudio = false, playingAtEnd = false;
+  var positionMs = 0, durationMs = 0;
+  String? errorKind;
+  String? committedBvid, committedCid, trackId, trackCodec;
+  int? trackBitrate;
+
+  try {
+    currentStep = 'search';
+    final searchClock = Stopwatch()..start();
+    List<MediaEntry> candidates = const [];
+    try {
+      final page = await app.searchVideos('许嵩');
+      candidates = page.items;
+      if (candidates.isEmpty) {
+        failureStep = 'search';
+        steps['search'] = {
+          'status': 'failed',
+          'elapsedMs': searchClock.elapsedMilliseconds,
+          'resultCount': 0,
+          'error': {'kind': 'not-found'},
+        };
+      } else {
+        steps['search'] = {
+          'status': 'passed',
+          'elapsedMs': searchClock.elapsedMilliseconds,
+          'resultCount': candidates.length,
+          'firstBvid': candidates.first.ref.bvid,
+        };
+      }
+    } catch (failure) {
+      failureStep = 'search';
+      steps['search'] = {
+        'status': 'failed',
+        'elapsedMs': searchClock.elapsedMilliseconds,
+        'error': _safeSearchFailure(failure),
+      };
+    }
+
+    if (failureStep == null) {
+      currentStep = 'metadata';
+      final metaClock = Stopwatch()..start();
+      try {
+        final bvid = candidates.first.ref.bvid;
+        final video = await app.source.metadata(SourceRef(bvid), fresh: true);
+        final index = video.parts.length > 1 ? 1 : 0;
+        chosenPart = video.parts[index];
+        steps['metadata'] = {
+          'status': 'passed',
+          'elapsedMs': metaClock.elapsedMilliseconds,
+          'bvid': bvid,
+          'parts': video.parts.length,
+          'chosenPart': index + 1,
+          'chosenCid': chosenPart.ref.cid,
+        };
+      } catch (failure) {
+        failureStep = 'metadata';
+        steps['metadata'] = {
+          'status': 'failed',
+          'elapsedMs': metaClock.elapsedMilliseconds,
+          'error': _safeSearchFailure(failure),
+        };
+      }
+    }
+
+    if (failureStep == null && chosenPart != null) {
+      currentStep = 'play';
+      final playClock = Stopwatch()..start();
+      Object? thrown;
+      try {
+        opened = await player.playItems([
+          PlaybackItem.source(chosenPart),
+        ]);
+      } catch (failure) {
+        thrown = failure;
+      }
+      if (opened) {
+        try {
+          await waitForVerification(
+            () => player.playing && player.position.inMilliseconds >= 500,
+            'Search playback progress',
+            timeout: const Duration(seconds: 12),
+          );
+        } catch (_) {
+          // Snapshot below records whether decoding/playback actually advanced.
+        }
+      }
+      playingAtEnd = player.playing;
+      positionMs = player.position.inMilliseconds;
+      durationMs = player.duration.inMilliseconds;
+      decodedAudio = positionMs >= 500 && durationMs > 0;
+      audible = opened && playingAtEnd && decodedAudio && player.error == null;
+      errorKind = player.errorKind;
+      committedBvid = player.committed?.entry?.ref.bvid;
+      committedCid = player.committed?.entry?.ref.cid;
+      trackId = player.committed?.track?.id;
+      trackCodec = player.committed?.track?.codec;
+      trackBitrate = player.committed?.track?.bitrate;
+      startupTrace = player.lastStartup?.toJson();
+      if (!audible) {
+        failureStep = 'play';
+        steps['play'] = {
+          'status': 'failed',
+          'elapsedMs': playClock.elapsedMilliseconds,
+          'opened': opened,
+          'playing': playingAtEnd,
+          'positionMs': positionMs,
+          'durationMs': durationMs,
+          if (thrown != null) 'error': _safeSearchFailure(thrown),
+          if (thrown == null && errorKind != null) 'errorKind': errorKind,
+        };
+      } else {
+        steps['play'] = {
+          'status': 'passed',
+          'elapsedMs': playClock.elapsedMilliseconds,
+          'opened': opened,
+          'playing': playingAtEnd,
+          'positionMs': positionMs,
+          'durationMs': durationMs,
+          'trackId': ?trackId,
+        };
+      }
+    }
+  } finally {
+    app.source.http.interceptors.remove(probe);
+    if (player.playing) await player.stop();
+  }
+
+  final http412Count = events.where((event) => event['http'] == 412).length;
+  final report = <String, dynamic>{
+    'schemaVersion': 1,
+    'phase': 'bilibili-search-check',
+    'product': 'BiLiMusic',
+    'version': applicationBuildVersion,
+    'platform': Platform.operatingSystem,
+    'account': 'anonymous',
+    'credentialVault': 'isolated-memory',
+    'sampleQuery': '许嵩',
+    'startedAt': startedAt.toUtc().toIso8601String(),
+    'steps': steps,
+    'failureStep': failureStep,
+    'http412Observed': http412Count > 0,
+    'http412Count': http412Count,
+    'physicalApiAttempts': apiStarted - apiBlockedLocally,
+    'physicalCdnAttempts': cdnStarted,
+    'locallyBlockedAttempts': events
+        .where((event) => event['outcome'] == 'local-cooldown')
+        .length,
+    'cooldownAfter': cooldownSnapshot(),
+    'httpEvents': events,
+    'startup': ?startupTrace,
+    if (chosenPart != null)
+      'selection': {
+        'bvid': chosenPart.ref.bvid,
+        'cid': chosenPart.ref.cid,
+        'committedBvid': committedBvid,
+        'committedCid': committedCid,
+        'exactPartCommitted':
+            committedBvid == chosenPart.ref.bvid &&
+            committedCid == chosenPart.ref.cid,
+      },
+    'decodedAudio': decodedAudio,
+    'audible': audible,
+    'errorKind': ?errorKind,
+    'trackId': ?trackId,
+    'trackCodec': ?trackCodec,
+    'trackBitrate': ?trackBitrate,
+    if (chosenPart != null) 'positionMs': positionMs,
+    if (chosenPart != null) 'durationMs': durationMs,
+    'uiErrors': List<String>.from(uiErrors),
+    'finishedAt': DateTime.now().toUtc().toIso8601String(),
+    'success': audible && failureStep == null && uiErrors.isEmpty,
+  };
+  final encoded = jsonEncode(report);
+  _expect(
+    !encoded.contains('w_rid=') &&
+        !encoded.contains('deadline=') &&
+        !encoded.toLowerCase().contains('sessdata') &&
+        !encoded.contains('Cookie'),
+    'Search check report must not contain request credentials or signed URLs',
+  );
+  return report;
 }

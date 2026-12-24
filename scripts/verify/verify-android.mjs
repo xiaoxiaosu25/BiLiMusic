@@ -1,9 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawn, spawnSync} from 'node:child_process';
-import {root, paths, preparePaths, flutterExecutable, powerShellExecutable} from './workspace-paths.mjs';
+import {root, paths, preparePaths, flutterExecutable, powerShellExecutable} from '../workspace-paths.mjs';
 import {androidStage2ReportError, androidStage2Screenshots, androidSettingsReportError, androidSettingsScreenshots} from './android-report.mjs';
-import {deliverStandardApk, readAppVersion} from './build-outputs.mjs';
+import {deliverStandardApk, readAppVersion} from '../build/build-outputs.mjs';
 
 export const androidDefaultCommands = ['analyze', 'test', 'build-debug', 'build-release', 'stage1', 'stage2'];
 const knownCommands = new Set([...androidDefaultCommands, 'settings']);
@@ -306,7 +306,7 @@ export async function verifyAndroid(args = []) {
         const executable = flutterExecutable();
         const program = process.platform === 'win32' ? powerShellExecutable() : executable;
         const params = process.platform === 'win32' ? [
-          '-NoProfile', '-File', path.join(root, 'scripts', 'flutter.ps1'),
+          '-NoProfile', '-File', path.join(root, 'scripts', 'dev', 'flutter.ps1'),
           '-FlutterExecutable', executable,
           '-EncodedFlutterArguments', Buffer.from(JSON.stringify(flutterArgs)).toString('base64'),
           '-BuildDirectory', paths.build,
@@ -334,7 +334,7 @@ export async function verifyAndroid(args = []) {
         const executable = flutterExecutable();
         const program = process.platform === 'win32' ? powerShellExecutable() : executable;
         const params = process.platform === 'win32' ? [
-          '-NoProfile', '-File', path.join(root, 'scripts', 'flutter.ps1'),
+          '-NoProfile', '-File', path.join(root, 'scripts', 'dev', 'flutter.ps1'),
           '-FlutterExecutable', executable,
           '-EncodedFlutterArguments', Buffer.from(JSON.stringify(flutterArgs)).toString('base64'),
           '-BuildDirectory', paths.build,

@@ -5,7 +5,7 @@ import net from 'node:net';
 import path from 'node:path';
 import {createInterface} from 'node:readline';
 import {setTimeout as delay} from 'node:timers/promises';
-import {paths, root} from './workspace-paths.mjs';
+import {paths, root} from '../workspace-paths.mjs';
 
 function isProcessAlive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
@@ -55,10 +55,10 @@ function decodeFlutterStopFile(commandLine) {
   }
 }
 
-export function ownedLauncherProcesses(rows, {debugExePaths, cache, flutterScript}) {
+export function ownedLauncherProcesses(rows, {debugExePaths, cache, flutterScripts}) {
   const debugExecutables = new Set(debugExePaths.map(exe => path.win32.normalize(exe).toLowerCase()));
   const cacheDirectory = path.win32.normalize(cache).toLowerCase();
-  const wrapperScript = path.win32.normalize(flutterScript).toLowerCase();
+  const wrapperScripts = flutterScripts.map(script => path.win32.normalize(script).toLowerCase());
   const wrapperNames = new Set(['pwsh.exe', 'powershell.exe', 'cmd.exe', 'dart.exe', 'dartaotruntime.exe']);
   const stopFileName = /^windows-launch-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.stop$/i;
   const apps = [];
@@ -71,7 +71,7 @@ export function ownedLauncherProcesses(rows, {debugExePaths, cache, flutterScrip
     if (!app && !wrapperNames.has(name)) continue;
     const command = String(row.CommandLine ?? '');
     const stopFile = extractStopFile(command) ??
-      (command.toLowerCase().includes(wrapperScript) ? decodeFlutterStopFile(command) : undefined);
+      (wrapperScripts.some(script => command.toLowerCase().includes(script)) ? decodeFlutterStopFile(command) : undefined);
     if (!stopFile || !path.win32.isAbsolute(stopFile)) continue;
     const normalized = path.win32.normalize(stopFile);
     if (path.win32.dirname(normalized).toLowerCase() === cacheDirectory &&
@@ -87,20 +87,22 @@ export function ownedLauncherProcesses(rows, {debugExePaths, cache, flutterScrip
 }
 
 function queryStaleLaunchProcesses() {
-  const flutterScript = path.join(root, 'scripts', 'flutter.ps1');
+  const flutterScript = path.join(root, 'scripts', 'dev', 'flutter.ps1');
+  const legacyFlutterScript = path.join(root, 'scripts', 'flutter.ps1');
   const options = {
     debugExePaths: [paths.build, path.join(root, 'build')].map(
       directory => path.join(directory, 'windows', 'x64', 'runner', 'Debug', 'bilimusic.exe'),
     ),
     cache: paths.cache,
-    flutterScript,
+    flutterScripts: [flutterScript, legacyFlutterScript],
   };
   const result = powershell(`
 $ErrorActionPreference = 'Stop'
 $items = Get-CimInstance Win32_Process | Where-Object {
   $_.Name -eq 'bilimusic.exe' -or ($_.CommandLine -and (
     $_.CommandLine.ToLowerInvariant().Contains($env:BILIMUSIC_LAUNCH_PREFIX) -or
-    $_.CommandLine.ToLowerInvariant().Contains($env:BILIMUSIC_FLUTTER_SCRIPT)
+    $_.CommandLine.ToLowerInvariant().Contains($env:BILIMUSIC_FLUTTER_SCRIPT) -or
+    $_.CommandLine.ToLowerInvariant().Contains($env:BILIMUSIC_LEGACY_FLUTTER_SCRIPT)
   ))
 } | Select-Object ProcessId, Name, ExecutablePath, CommandLine,
     @{Name='CreatedAt'; Expression={if ($_.CreationDate) { $_.CreationDate.ToUniversalTime().ToString('o') }}}
@@ -108,6 +110,7 @@ $items = Get-CimInstance Win32_Process | Where-Object {
 `, {
     BILIMUSIC_LAUNCH_PREFIX: path.join(paths.cache, 'windows-launch-').toLowerCase(),
     BILIMUSIC_FLUTTER_SCRIPT: flutterScript.toLowerCase(),
+    BILIMUSIC_LEGACY_FLUTTER_SCRIPT: legacyFlutterScript.toLowerCase(),
   });
   if (result.status !== 0 || !result.stdout?.trim()) return {apps: [], wrappers: []};
   try {

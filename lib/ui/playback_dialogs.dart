@@ -12,7 +12,7 @@ import '../playback/controller.dart';
 import 'actions.dart';
 import 'dialog_focus.dart';
 import 'dialogs.dart';
-import 'player_widgets.dart';
+import 'player/playback_controls.dart';
 import 'theme.dart';
 import 'desktop_dropdown.dart';
 import 'widgets.dart';

@@ -6,7 +6,7 @@ import '../app_state.dart';
 import '../data/models.dart';
 import '../playback/models.dart';
 import 'desktop_menu.dart';
-import 'player_widgets.dart';
+import 'player/playback_controls.dart';
 import 'theme.dart';
 import 'choice_dialog.dart';
 import 'desktop_dropdown.dart';

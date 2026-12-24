@@ -53,13 +53,16 @@ jobs:
           }
           Add-Content -LiteralPath $env:GITHUB_PATH -Value $bin -Encoding utf8
 
+      - name: Resolve workspace paths
+        run: node scripts/workspace.mjs paths
+
       - name: Install dependencies
         run: node scripts/workspace.mjs get
 
       - name: Analyze
         run: node scripts/workspace.mjs analyze
 
-      - name: Test Node and Flutter
+      - name: Test workspace scripts and Flutter
         run: node scripts/workspace.mjs test
 
       - name: Build Windows Release

@@ -15,8 +15,10 @@ import '../platform/desktop.dart';
 import '../platform/native_window.dart';
 import '../playback/models.dart';
 import '../ui/app_shell.dart';
+import '../ui/lyrics/immersive_lyrics.dart';
 import '../ui/lyrics_pane.dart';
-import '../ui/player_widgets.dart';
+import '../ui/player/bottom_player.dart';
+import '../ui/player/playback_seekbar.dart';
 import '../ui/song_dialog.dart';
 import '../ui/theme.dart';
 import '../ui/widgets.dart';
@@ -65,8 +67,9 @@ Future<Map<String, Object>> runUiEvidence(
   DesktopIntegration? desktop,
   GlobalKey captureKey,
   String directory,
-  List<String> uiErrors,
-) async {
+  List<String> uiErrors, {
+  required bool localFixture,
+}) async {
   await Directory(directory).create(recursive: true);
   final root = captureKey.currentContext! as Element;
   final checks = <Map<String, Object>>[];
@@ -83,6 +86,17 @@ Future<Map<String, Object>> runUiEvidence(
     } catch (failure) {
       checks.add({'name': name, 'status': 'failed', 'reason': '$failure'});
     }
+  }
+
+  Future<void> checkOnline(
+    String name,
+    Future<Map<String, Object>> Function() verify,
+  ) async {
+    if (localFixture) {
+      checks.add({'name': name, 'status': 'skipped', 'reason': 'Live source'});
+      return;
+    }
+    await check(name, verify);
   }
 
   Future<void> saveCapture(String name, List<int> png) async {
@@ -155,7 +169,7 @@ Future<Map<String, Object>> runUiEvidence(
   );
 
   app.setPreference('themeMode', 'dark');
-  await check('discover', () async {
+  await checkOnline('discover', () async {
     await waitForVerification(
       () =>
           app.chartPicks.isNotEmpty ||
@@ -185,7 +199,7 @@ Future<Map<String, Object>> runUiEvidence(
     };
   });
 
-  await check('desktop-search-to-exact-part-and-back', () async {
+  await checkOnline('desktop-search-to-exact-part-and-back', () async {
     final shell = _find(root, (element) => element.widget is MusicShell)!;
     final trigger = keyed('global-search')!.widget as OutlinedButton;
     _key(
@@ -782,7 +796,7 @@ Future<Map<String, Object>> runUiEvidence(
     });
   }
 
-  await check('anonymous-user-search-and-follow', () async {
+  await checkOnline('anonymous-user-search-and-follow', () async {
     app.userSearch = true;
     await app.search('哔哩哔哩音乐');
     final users = app.users.data?.items;
@@ -806,7 +820,7 @@ Future<Map<String, Object>> runUiEvidence(
     return {'searchResults': users.length, 'followAndUnfollow': true};
   });
 
-  await check('anonymous-bilibili-chart', () async {
+  await checkOnline('anonymous-bilibili-chart', () async {
     app.navigate(AppPage.charts);
     await waitForVerification(() => !app.charts.busy, 'Bilibili chart');
     await capture('05-charts');
@@ -816,7 +830,7 @@ Future<Map<String, Object>> runUiEvidence(
   });
 
   for (final provider in ['netease', 'qq', 'apple']) {
-    await check('$provider-chart', () async {
+    await checkOnline('$provider-chart', () async {
       app.chartProvider = provider;
       await app.loadCharts(clear: true);
       final retried =
@@ -834,7 +848,7 @@ Future<Map<String, Object>> runUiEvidence(
     });
   }
 
-  await check('apple-live-cache-timeout-preserved-and-retry', () async {
+  await checkOnline('apple-live-cache-timeout-preserved-and-retry', () async {
     if (app.chartProvider != 'apple' ||
         app.chartDetails?.provider != 'apple' ||
         app.charts.data?.isNotEmpty != true) {
@@ -895,7 +909,12 @@ Future<Map<String, Object>> runUiEvidence(
 
   await check('song-with-multiple-versions', () async {
     final song = app.library.versionForRef(verificationEntry.ref)!;
-    final version = await app.source.metadata(const SourceRef('BV1k3411f7mX'));
+    final version = localFixture
+        ? const MediaEntry(
+            ref: SourceRef('BV1GJ411x7h7', cid: '2'),
+            title: '界面验证音频 · 第二版本',
+          )
+        : await app.source.metadata(const SourceRef('BV1k3411f7mX'));
     await app.saveEntry(version, targetSongId: song.songId);
     final versions = app.library.versions(song.songId);
     if (versions.length != 2) throw StateError('Expected two exact versions');
@@ -946,6 +965,9 @@ Future<Map<String, Object>> runUiEvidence(
     if (app.account != null || await app.vault.readBilibili() != null) {
       throw StateError('Account check requires an anonymous session');
     }
+    if (localFixture) {
+      return {'anonymous': true, 'qrChallengeStatus': 'skipped'};
+    }
     final challenge = await app.source.beginQr();
     final result = await app.source.pollQr(challenge.key);
     if (result.status != 'waiting') throw StateError('Unexpected QR status');
@@ -968,6 +990,9 @@ Future<Map<String, Object>> runUiEvidence(
     'screenshotDirectory': directory,
     'screenshots': screenshots,
     'checks': checks,
-    'success': checks.every((check) => check['status'] == 'passed'),
+    'localFixture': localFixture,
+    'success':
+        checks.any((check) => check['status'] == 'passed') &&
+        checks.every((check) => check['status'] != 'failed'),
   };
 }

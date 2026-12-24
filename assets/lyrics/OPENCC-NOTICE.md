@@ -12,5 +12,5 @@ BiLiMusic 选择每行的首个候选，重合键采用词组条目。简转繁�
 可从上游[固定版本源码](https://github.com/BYVoid/OpenCC/tree/025f371dc76b598d77384fbdab90c937471844d8)重新生成。准备该源码中的 `LICENSE`、`AUTHORS` 和四个字典文件，将 `$openccSource` 指向源码根目录。脚本输出到一个新目录。
 
 ```powershell
-python scripts/generate-opencc-tables.py $openccSource ./opencc-output
+python scripts/tools/generate-opencc-tables.py $openccSource ./opencc-output
 ```

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {root, paths, preparePaths} from './workspace-paths.mjs';
+import {root, paths, preparePaths} from '../workspace-paths.mjs';
 
 const nativeCommands = ['smoke', 'pcm-probe', 'gpu-recovery-check', 'settings-check', 'stability-check', 'recovery-check', 'device-probe', 'audio-output-probe', 'catalogue-probe', 'playback-check', 'browse-check', 'library-check', 'ui-check', 'playback-benchmark', 'benchmark'];
 const defaultCommands = ['analyze', 'test', 'build', 'smoke', 'settings-check', 'playback-check', 'browse-check', 'library-check', 'ui-check', 'playback-benchmark', 'benchmark'];

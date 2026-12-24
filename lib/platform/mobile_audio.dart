@@ -10,7 +10,7 @@ import '../data/artwork_url.dart';
 import '../playback/audio_focus.dart';
 import '../playback/controller.dart';
 import '../playback/models.dart';
-import '../ui/artwork_image.dart';
+import '../data/artwork_cache.dart';
 
 class MobileAudioFocus implements AudioFocusClient {
   @visibleForTesting
@@ -273,7 +273,10 @@ class BiLiAudioHandler extends BaseAudioHandler with SeekHandler {
     final duration = controller.duration > Duration.zero
         ? controller.duration
         : (committed?.entry?.duration ?? current?.value.entry?.duration);
-    final id = current?.id ?? committed?.entry?.ref.key ?? 'bilimusic-current';
+    // Now-playing MediaItem.id is the committed source identity (matching
+    // Android MediaSession / CarPlay expectations), while queued items keep
+    // their occurrence-specific queue IDs in _syncQueue.
+    final id = committed?.entry?.ref.key ?? current?.id ?? 'bilimusic-current';
     final signature =
         '$id|$title|$artist|${album ?? ''}|${artwork ?? ''}|${duration?.inMilliseconds ?? 0}';
     if (signature == _lastMediaSignature) return;

@@ -535,4 +535,58 @@ void main() {
     );
     expect(handler.playbackState.value.playing, isFalse);
   });
+
+  test('BiLiAudioHandler 当前 MediaItem.id 使用已提交来源身份，切歌后同步更新', () async {
+    final engine = _FakeAudioEngine();
+    final focus = _FakeAudioFocus();
+    final controller = PlaybackController(
+      engine: engine,
+      resolver: _FakeResolver(),
+      focus: focus,
+    );
+    final handler = BiLiAudioHandler();
+    addTearDown(() async {
+      handler.unbind(controller);
+      await controller.shutdown();
+    });
+    handler.bind(controller);
+
+    const first = PlaybackItem(
+      title: '来源一',
+      entry: MediaEntry(
+        ref: SourceRef('BV1k3411f7mX', cid: '111'),
+        title: '来源一',
+      ),
+    );
+    const second = PlaybackItem(
+      title: '来源二',
+      entry: MediaEntry(
+        ref: SourceRef('BV1k3411f7mX', cid: '222'),
+        title: '来源二',
+      ),
+    );
+    expect(
+      await controller.playItems([first, second]),
+      isTrue,
+      reason: controller.error,
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(
+      handler.mediaItem.value?.id,
+      'bilibili:BV1k3411f7mX:111',
+      reason: 'Now-playing MediaItem.id must be the committed source ref key',
+    );
+    expect(handler.queue.value.first.id, startsWith('queue-'));
+
+    await handler.skipToNext();
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(
+      controller.committed?.entry?.ref.key,
+      'bilibili:BV1k3411f7mX:222',
+    );
+    expect(
+      handler.mediaItem.value?.id,
+      'bilibili:BV1k3411f7mX:222',
+    );
+  });
 }

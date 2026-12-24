@@ -2,15 +2,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {root, paths, preparePaths, flutterExecutable, powerShellExecutable, verificationFfmpeg} from './workspace-paths.mjs';
-import {androidApkOutputs, androidApkPlan, buildModeAndFlags, deliverStandardApk, iosIpaPlan, readAppVersion, removeRetiredYoutubeTools} from './build-outputs.mjs';
-import {benchmarkReportError} from './benchmark-report.mjs';
-import {playbackReportError} from './playback-report.mjs';
-import {smokeReportError} from './smoke-report.mjs';
-import {settingsReportError} from './settings-report.mjs';
-import {browseReportIsCurrent, verifyWindows} from './verify-windows.mjs';
+import {androidApkOutputs, androidApkPlan, buildModeAndFlags, deliverStandardApk, iosIpaPlan, readAppVersion, removeRetiredYoutubeTools} from './build/build-outputs.mjs';
+import {benchmarkReportError} from './benchmark/benchmark-report.mjs';
+import {playbackReportError} from './verify/playback-report.mjs';
+import {smokeReportError} from './verify/smoke-report.mjs';
+import {settingsReportError} from './verify/settings-report.mjs';
+import {browseReportIsCurrent, verifyWindows} from './verify/verify-windows.mjs';
 
 const [command = 'help', target = 'windows', ...flags] = process.argv.slice(2);
-const usage = 'node scripts/workspace.mjs doctor|get|format [files]|analyze|test|verify windows [checks] [options]|verify android [checks] [options]|android-check [checks] [options]|launch windows|run [platform]|build [platform|android-device [--install]|ios-ipa [--signed|--ad-hoc] [--no-carplay]]|smoke windows|ui-check windows|settings-check windows|stability-check windows [--minutes=15] [--remote-audio] [--await-natural-expiry]|recovery-check windows --source-data-dir=<failed isolated run>|device-probe windows|audio-output-probe windows|catalogue-probe windows|sources-probe windows|pcm-probe windows|gpu-recovery-check windows|startup-review windows [--case=failed|fresh|independent] [--launch|--duplicate|--stop]|account-review windows [--launch|--stop|--new]|browse-check windows|library-check windows|playback-check windows|playback-benchmark windows|benchmark windows [--label=before|after]|benchmark-baseline windows|final-performance windows|batch5-performance windows|batch5-evidence windows|paths';
+const usage = 'node scripts/workspace.mjs doctor|get|format [files]|analyze|test|verify windows [checks] [options]|verify android [checks] [options]|android-check [checks] [options]|launch windows|run [platform]|build [platform|android-device [--install]|ios-ipa [--signed|--ad-hoc] [--no-carplay]]|smoke windows|bilibili-search-check windows|ui-check windows [--local-ui-fixture]|settings-check windows|stability-check windows [--minutes=15] [--remote-audio] [--await-natural-expiry]|recovery-check windows --source-data-dir=<failed isolated run>|device-probe windows|audio-output-probe windows|catalogue-probe windows|sources-probe windows|pcm-probe windows|gpu-recovery-check windows|startup-review windows [--case=failed|fresh|independent] [--launch|--duplicate|--stop]|account-review windows [--launch|--stop|--new]|browse-check windows|library-check windows|playback-check windows|playback-benchmark windows|benchmark windows [--label=before|after]|benchmark-baseline windows|final-performance windows|batch5-performance windows|batch5-evidence windows|paths';
 if (command === 'help') { console.log(usage); process.exit(0); }
 if (command === 'paths') { console.log(JSON.stringify({root, ...paths}, null, 2)); process.exit(0); }
 preparePaths();
@@ -20,7 +20,7 @@ function flutterInvocation(args) {
   const env = {...process.env, PUB_CACHE: path.join(paths.cache, 'pub'), BILIMUSIC_TEST_RUNTIME: paths.testRuntime, PATH: `${path.dirname(executable)}${path.delimiter}${process.env.PATH ?? ''}`};
   const program = process.platform === 'win32' ? powerShellExecutable() : executable;
   const parameters = process.platform === 'win32' ? [
-    '-NoProfile', '-File', path.join(root, 'scripts', 'flutter.ps1'),
+    '-NoProfile', '-File', path.join(root, 'scripts', 'dev', 'flutter.ps1'),
     '-FlutterExecutable', executable,
     '-EncodedFlutterArguments', Buffer.from(JSON.stringify(args)).toString('base64'),
     '-BuildDirectory', paths.build,
@@ -38,30 +38,30 @@ function flutter(args) {
 if (command === 'verify' && target === 'windows') {
   verifyWindows(flags);
 } else if (command === 'verify' && target === 'android') {
-  const {verifyAndroid} = await import('./verify-android.mjs');
+  const {verifyAndroid} = await import('./verify/verify-android.mjs');
   await verifyAndroid(flags);
 } else if (command === 'android-check') {
-  const {verifyAndroid} = await import('./verify-android.mjs');
+  const {verifyAndroid} = await import('./verify/verify-android.mjs');
   const rawArgs = process.argv.slice(3);
   const androidArgs = rawArgs[0] === 'android' ? rawArgs.slice(1) : rawArgs;
   await verifyAndroid(androidArgs);
 } else if (command === 'startup-review' && target === 'windows') {
-  const {startupReview} = await import('./windows-startup-review.mjs');
+  const {startupReview} = await import('./verify/windows-startup-review.mjs');
   await startupReview(flags);
 } else if (command === 'final-performance' && target === 'windows') {
-  const {finalPerformance} = await import('./windows-final-performance.mjs');
+  const {finalPerformance} = await import('./benchmark/windows-final-performance.mjs');
   finalPerformance(flags);
 } else if (command === 'batch5-performance' && target === 'windows') {
-  const {runBatch5Performance} = await import('./batch5-performance.mjs');
+  const {runBatch5Performance} = await import('./benchmark/batch5-performance.mjs');
   runBatch5Performance();
 } else if (command === 'batch5-evidence' && target === 'windows') {
-  const {collectBatch5Evidence} = await import('./batch5-evidence.mjs');
+  const {collectBatch5Evidence} = await import('./benchmark/batch5-evidence.mjs');
   collectBatch5Evidence();
 } else if (command === 'account-review' && target === 'windows') {
-  const {prepareAccountReview} = await import('./account-review.mjs');
+  const {prepareAccountReview} = await import('./verify/account-review.mjs');
   await prepareAccountReview(flags);
 } else if (command === 'benchmark-baseline' && target === 'windows') {
-  const {runBenchmarkBaseline} = await import('./benchmark-baseline.mjs');
+  const {runBenchmarkBaseline} = await import('./benchmark/benchmark-baseline.mjs');
   runBenchmarkBaseline();
 } else if (command === 'doctor') flutter(['doctor', '-v']);
 else if (['device-probe', 'audio-output-probe', 'catalogue-probe', 'sources-probe'].includes(command) && target === 'windows') {
@@ -71,12 +71,12 @@ else if (['device-probe', 'audio-output-probe', 'catalogue-probe', 'sources-prob
   if (relative.startsWith('..') || path.isAbsolute(relative) || !relative) throw new Error('Probe evidence must stay within declared artifacts');
   fs.mkdirSync(evidence, {recursive: true});
   let parameters;
-  if (command === 'device-probe') parameters = ['-NoProfile', '-File', path.join(root, 'scripts', 'windows-device-probe.ps1'), '-EvidenceDirectory', evidence];
+  if (command === 'device-probe') parameters = ['-NoProfile', '-File', path.join(root, 'scripts', 'probes', 'windows-device-probe.ps1'), '-EvidenceDirectory', evidence];
   else {
     const dart = path.join(path.dirname(flutterExecutable()), 'dart.bat');
     const argumentsList = [
       `--packages=${path.join(root, '.dart_tool', 'package_config.json')}`,
-      path.join(root, 'scripts', command === 'sources-probe' ? 'windows_sources_probe.dart' : command === 'catalogue-probe' ? 'catalogue_probe.dart' : 'audio_output_probe.dart'),
+      path.join(root, 'scripts', 'probes', command === 'sources-probe' ? 'windows_sources_probe.dart' : command === 'catalogue-probe' ? 'catalogue_probe.dart' : 'audio_output_probe.dart'),
       `--evidence-dir=${evidence}`,
     ];
     if (command === 'audio-output-probe') {
@@ -85,7 +85,7 @@ else if (['device-probe', 'audio-output-probe', 'catalogue-probe', 'sources-prob
       if (!fs.existsSync(library)) throw new Error('Build Windows Release before the output probe');
       argumentsList.push(`--libmpv=${library}`);
     }
-    parameters = ['-NoProfile', '-File', path.join(root, 'scripts', 'flutter.ps1'), '-FlutterExecutable', dart, '-EncodedFlutterArguments', Buffer.from(JSON.stringify(argumentsList)).toString('base64')];
+    parameters = ['-NoProfile', '-File', path.join(root, 'scripts', 'dev', 'flutter.ps1'), '-FlutterExecutable', dart, '-EncodedFlutterArguments', Buffer.from(JSON.stringify(argumentsList)).toString('base64')];
   }
   const result = spawnSync(powerShellExecutable(), parameters, {cwd: root, stdio: 'inherit', env: {...process.env, PUB_CACHE: path.join(paths.cache, 'pub')}, timeout: command === 'sources-probe' ? 300000 : 90000});
   if (result.error) throw result.error;
@@ -97,7 +97,7 @@ else if (command === 'format' || command === 'fix') {
     ? ['fix', '--apply', '--code=curly_braces_in_flow_control_structures', target === 'windows' ? 'lib' : target]
     : ['format', ...(target === 'windows' ? ['lib', 'test'] : [target, ...flags])];
   const result = spawnSync(process.platform === 'win32' ? powerShellExecutable() : executable,
-    process.platform === 'win32' ? ['-NoProfile', '-File', path.join(root, 'scripts', 'flutter.ps1'),
+    process.platform === 'win32' ? ['-NoProfile', '-File', path.join(root, 'scripts', 'dev', 'flutter.ps1'),
       '-FlutterExecutable', executable, '-EncodedFlutterArguments', Buffer.from(JSON.stringify(args)).toString('base64')] : args,
     {cwd: root, stdio: 'inherit'});
   if (result.error) throw result.error;
@@ -106,14 +106,14 @@ else if (command === 'format' || command === 'fix') {
 else if (command === 'get') flutter(['pub', 'get']);
 else if (command === 'analyze') flutter(['analyze']);
 else if (command === 'test') {
-  const result = spawnSync(process.execPath, ['--test', path.join(root, 'scripts', 'verification.test.mjs')], {cwd: root, stdio: 'inherit'});
+  const result = spawnSync(process.execPath, ['--test', path.join(root, 'scripts', 'verify', 'verification.test.mjs')], {cwd: root, stdio: 'inherit'});
   if (result.error) throw result.error;
   if (result.status !== 0) process.exit(result.status ?? 1);
   const testArgs = [...(target && target !== 'windows' ? [target] : []), ...flags];
   flutter(['test', '--reporter', 'expanded', ...testArgs]);
 }
 else if (command === 'launch' && target === 'windows' && process.platform === 'win32') {
-  const {launchWindows} = await import('./windows-launch.mjs');
+  const {launchWindows} = await import('./dev/windows-launch.mjs');
   process.exitCode = await launchWindows(flutterInvocation);
 } else if (command === 'run') {
   const desktopTargets = new Set(['windows', 'macos', 'linux']);
@@ -168,7 +168,7 @@ else if (command === 'launch' && target === 'windows' && process.platform === 'w
     if (process.platform !== 'darwin') {
       throw new Error('iOS IPA builds require macOS with Xcode installed');
     }
-    const {buildIosIpa} = await import('./build-ios-ipa.mjs');
+    const {buildIosIpa} = await import('./build/build-ios-ipa.mjs');
     const delivered = buildIosIpa({root, paths, plan: iosIpaPlan(flags), flutterInvocation});
     console.log(`[BiLiMusic iOS] IPA ready: ${delivered}`);
   } else {
@@ -186,7 +186,7 @@ else if (command === 'launch' && target === 'windows' && process.platform === 'w
       console.log(JSON.stringify(manifest, null, 2));
     }
   }
-} else if (['smoke', 'pcm-probe', 'gpu-recovery-check', 'ui-check', 'settings-check', 'stability-check', 'recovery-check', 'browse-check', 'library-check', 'benchmark', 'playback-check', 'playback-benchmark'].includes(command) && target === 'windows') {
+} else if (['smoke', 'bilibili-search-check', 'pcm-probe', 'gpu-recovery-check', 'ui-check', 'settings-check', 'stability-check', 'recovery-check', 'browse-check', 'library-check', 'benchmark', 'playback-check', 'playback-benchmark'].includes(command) && target === 'windows') {
   const evidenceOverride = flags.find(flag => flag.startsWith('--evidence-dir='))?.slice(15);
   const evidenceRoot = evidenceOverride ? path.resolve(root, evidenceOverride) : paths.artifacts;
   const evidenceRelative = path.relative(paths.artifacts, evidenceRoot);
@@ -214,7 +214,8 @@ else if (command === 'launch' && target === 'windows' && process.platform === 'w
   const label = flags.find(flag => flag.startsWith('--label='))?.slice(8) ?? 'after';
   if (!/^[a-z0-9-]{1,40}$/.test(label)) throw new Error('Invalid benchmark label');
   const pcmVisual = command === 'pcm-probe' && flags.includes('--visual');
-  const args = [`--${['smoke', 'pcm-probe'].includes(command) && !pcmVisual ? 'smoke' : 'ui-check'}`, `--data-dir=${runtime}`, `--report=${report}`];
+  const modeFlag = command === 'bilibili-search-check' ? 'bilibili-search-check' : ['smoke', 'pcm-probe'].includes(command) && !pcmVisual ? 'smoke' : 'ui-check';
+  const args = [`--${modeFlag}`, `--data-dir=${runtime}`, `--report=${report}`];
   if (command === 'pcm-probe') args.push('--pcm-probe');
   const audioOutput = flags.find(flag => flag.startsWith('--verification-audio-output=')) ??
     (process.env.BILIMUSIC_VERIFICATION_AUDIO_OUTPUT ? `--verification-audio-output=${process.env.BILIMUSIC_VERIFICATION_AUDIO_OUTPUT}` : null);
@@ -225,7 +226,7 @@ else if (command === 'launch' && target === 'windows' && process.platform === 'w
   if (command === 'playback-check') args.push('--playback-check');
   if (command === 'playback-benchmark') args.push('--playback-benchmark', `--benchmark-label=${label}`);
   if (['settings-check', 'stability-check', 'recovery-check', 'gpu-recovery-check'].includes(command)) args.push(`--${command}`);
-  if (!['smoke', 'pcm-probe'].includes(command) || pcmVisual) {
+  if (!['smoke', 'pcm-probe', 'bilibili-search-check'].includes(command) || pcmVisual) {
     const screenshots = ['library-check', 'browse-check'].includes(command)
       ? path.join(evidenceRoot, command === 'browse-check' ? 'windows-batch3' : 'windows-batch2', 'screenshots', stamp)
       : command.startsWith('playback-') ? path.join(evidenceRoot, 'windows-batch4', 'flows', stamp)
@@ -234,6 +235,7 @@ else if (command === 'launch' && target === 'windows' && process.platform === 'w
   }
   const nativeReview = command === 'playback-check' && flags.includes('--review-native-input');
   const manualFocus = command === 'playback-benchmark' && flags.includes('--manual-focus');
+  const localUiFixture = command === 'ui-check' && flags.includes('--local-ui-fixture');
   if (flags.includes('--await-natural-expiry') && (command !== 'stability-check' || !flags.includes('--remote-audio'))) {
     throw new Error('Natural expiry requires stability-check --remote-audio');
   }
@@ -246,8 +248,12 @@ else if (command === 'launch' && target === 'windows' && process.platform === 'w
     stdio: 'inherit',
     timeout: nativeReview ? 3720000 : command === 'gpu-recovery-check' ? 3900000 : command === 'stability-check' ? stabilityBudget : command === 'settings-check' ? 600000 : command === 'smoke' ? 90000 : command === 'playback-check' ? 480000 : command === 'browse-check' ? 300000 : 180000,
     env: {...process.env,
+      BILIMUSIC_LOCAL_UI_FIXTURE: localUiFixture ? '1' : '',
+      BILIMUSIC_UI_COMPARISON_ARTWORK: localUiFixture
+        ? path.join(root, 'assets', 'welcome-listening-desk.png')
+        : process.env.BILIMUSIC_UI_COMPARISON_ARTWORK,
       BILIMUSIC_VERIFICATION_FFMPEG: command.startsWith('playback-') ? verificationFfmpeg() : undefined,
-      BILIMUSIC_VERIFICATION_NATIVE_SCRIPT: path.join(root, 'scripts', 'windows-lyrics-input.ps1'),
+      BILIMUSIC_VERIFICATION_NATIVE_SCRIPT: path.join(root, 'scripts', 'verify', 'windows-lyrics-input.ps1'),
       BILIMUSIC_VERIFICATION_REVIEW: nativeReview ? '1' : '',
       BILIMUSIC_BENCHMARK_MANUAL_FOCUS: manualFocus ? '1' : '',
       BILIMUSIC_STABILITY_MINUTES: flags.find(flag => flag.startsWith('--minutes='))?.slice(10) ?? process.env.BILIMUSIC_STABILITY_MINUTES ?? '2',
@@ -268,6 +274,10 @@ else if (command === 'launch' && target === 'windows' && process.platform === 'w
     reason: 'Native run did not produce a report',
   };
   evidence.nativeExitCode = result.status;
+  if (localUiFixture && evidence.localFixture !== true) {
+    evidence.success = false;
+    evidence.reason = 'This bundle did not complete the local UI fixture; rebuild Windows Release';
+  }
   if (command === 'library-check' && hasReport && evidence.phase !== 'library-ui') {
     evidence.success = false;
     evidence.reason = 'This bundle does not contain the library verification entry point; rebuild Windows Release';

@@ -60,6 +60,108 @@ class _PartialLyricsClient extends LyricsClient {
 }
 
 void main() {
+  Future<(AppState, _PendingLyricsClient)> openWithPendingLyrics() async {
+    final base = Directory(
+      Platform.environment['BILIMUSIC_TEST_RUNTIME'] ??
+          Directory.systemTemp.path,
+    )..createSync(recursive: true);
+    final runtime = base.createTempSync('lyrics-lifecycle-');
+    final store = LibraryStore.open(p.join(runtime.path, 'library.sqlite'));
+    final lyrics = _PendingLyricsClient();
+    final player = PlaybackController(
+      engine: TestEngine(),
+      resolver: TestResolver(),
+      library: store,
+    );
+    final app = AppState(
+      library: store,
+      playback: player,
+      source: BilibiliClient(),
+      catalogues: CatalogueClient(),
+      lyricsClient: lyrics,
+      vault: IsolatedCredentialVault(),
+      dataDirectory: runtime.path,
+    );
+    addTearDown(() async {
+      await app.shutdown(persistQueue: false);
+      player.dispose();
+      app.dispose();
+    });
+    return (app, lyrics);
+  }
+
+  const first = MediaEntry(
+    ref: SourceRef('BV1GJ411x7h7', cid: '101'),
+    title: '第一首',
+    artists: ['测试作者'],
+    duration: Duration(seconds: 100),
+  );
+  const second = MediaEntry(
+    ref: SourceRef('BV1GJ411x7h7', cid: '102'),
+    title: '第二首',
+    artists: ['测试作者'],
+    duration: Duration(seconds: 100),
+  );
+
+  test('切歌与退出取消歌词查找，忽略迟到的分批和最终结果', () async {
+    final (app, lyrics) = await openWithPendingLyrics();
+    final player = app.playback;
+    await player.playItems([
+      PlaybackItem.source(first),
+      PlaybackItem.source(second),
+    ]);
+    expect(lyrics.requests, hasLength(1));
+    await player.next();
+    expect(lyrics.requests, hasLength(2));
+    expect(lyrics.requests.first.token?.isCancelled, isTrue);
+    lyrics.complete(0);
+    await Future<void>.delayed(Duration.zero);
+    expect(app.lyricsBusy, isTrue);
+    expect(app.lyricCandidates, isEmpty);
+    expect(app.savedLyrics, isNull);
+    expect(app.library.lyrics(first.ref.key), isNull);
+
+    await app.shutdown(persistQueue: false);
+    expect(lyrics.requests.last.token?.isCancelled, isTrue);
+    expect(app.lyricsBusy, isFalse);
+    lyrics.complete(1);
+    await Future<void>.delayed(Duration.zero);
+    expect(lyrics.loads, 0);
+    expect(app.lyricCandidates, isEmpty);
+    expect(app.savedLyrics, isNull);
+  });
+
+  test('追加备份后当前歌词、偏移与通知刷新，播放队列继续', () async {
+    final (app, lyrics) = await openWithPendingLyrics();
+    final store = app.library;
+    app.saveLyrics(first.ref.key, '[00:01]已导入的歌词');
+    store.setLyricsOffset(first.ref.key, 250);
+    final backup = await store.exportBackup();
+    app.clearLyrics(first.ref.key, compare: false);
+    await app.playback.playItems([PlaybackItem.source(first)]);
+    final queue = app.playback.queue;
+    final currentId = queue.currentId;
+    app.setPreviewOffset(500);
+    final observed = <int>[];
+    app.lyricsView.addListener(() => observed.add(app.lyricsOffset));
+
+    final preview = await store.previewImport(backup, replace: false);
+    expect(preview.canCommit, isTrue);
+    await app.importBackup(preview);
+    expect(app.savedLyrics?.text, '[00:01]已导入的歌词');
+    expect(app.lyricsOffset, 250);
+    expect(observed.last, 250);
+    expect(app.playback.queue, same(queue));
+    expect(queue.currentId, currentId);
+    expect(app.playback.wantsPlaying, isTrue);
+    expect(lyrics.requests.single.token?.isCancelled, isTrue);
+    lyrics.complete(0);
+    await Future<void>.delayed(Duration.zero);
+    expect(lyrics.loads, 0);
+    expect(app.savedLyrics?.text, '[00:01]已导入的歌词');
+    expect(app.lyricCandidates, isEmpty);
+  });
+
   for (final publishFinalResult in [true, false]) {
     testWidgets(
       publishFinalResult ? '分批搜索仅自动预览当前提供方，隐藏候选不可采用' : '最终结果未回调时仍按当前提供方自动预览并采用',
@@ -260,5 +362,59 @@ class _FallbackLyricsClient extends LyricsClient {
       artist: candidate.artist,
       syncedText: '[00:01]刮风这天',
     );
+  }
+}
+
+class _PendingLyricsClient extends LyricsClient {
+  final requests =
+      <
+        ({
+          LyricQuery query,
+          CancelToken? token,
+          void Function(LyricSearchResult)? publish,
+          Completer<LyricSearchResult> result,
+        })
+      >[];
+  int loads = 0;
+
+  @override
+  Future<LyricSearchResult> search(
+    LyricQuery query, {
+    CancelToken? cancelToken,
+    void Function(LyricSearchResult)? onResults,
+  }) {
+    final result = Completer<LyricSearchResult>();
+    requests.add((
+      query: query,
+      token: cancelToken,
+      publish: onResults,
+      result: result,
+    ));
+    return result.future;
+  }
+
+  void complete(int index) {
+    final request = requests[index];
+    final result = LyricSearchResult([
+      LyricCandidate(
+        id: 'late-$index',
+        provider: 'LRCLIB',
+        title: request.query.title,
+        artist: request.query.artist,
+        durationSeconds: request.query.durationSeconds,
+        syncedText: '[00:01]迟到的歌词',
+      ),
+    ], {});
+    request.publish?.call(result);
+    request.result.complete(result);
+  }
+
+  @override
+  Future<LyricCandidate> load(
+    LyricCandidate candidate, {
+    CancelToken? cancelToken,
+  }) async {
+    loads++;
+    return candidate;
   }
 }

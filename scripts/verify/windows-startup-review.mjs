@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
-import {root, paths, preparePaths} from './workspace-paths.mjs';
+import {root, paths, preparePaths} from '../workspace-paths.mjs';
 
 export async function startupReview(flags) {
   preparePaths();

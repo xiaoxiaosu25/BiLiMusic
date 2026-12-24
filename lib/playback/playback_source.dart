@@ -13,12 +13,13 @@ class PlaybackSource extends BilibiliClient {
         onRequest: (options, handler) {
           final trace = StartupTrace.current;
           final limit = restriction;
+          final sourceApi =
+              options.uri.host == 'api.bilibili.com' &&
+              (options.method == 'GET' ||
+                  options.uri.path == '/x/internal/gaia-gateway/ExClimbWuzhi');
           // Do not replay an activation, alternate CDN or background read after
           // the first denial. Never intercept unrelated account writes.
-          if (limit != null &&
-              (trace != null ||
-                  options.method == 'GET' &&
-                      options.uri.host == 'api.bilibili.com')) {
+          if (limit != null && (trace != null || sourceApi)) {
             trace?.restriction ??= limit;
             handler.reject(DioException(requestOptions: options, error: limit));
             return;
@@ -68,16 +69,18 @@ class PlaybackSource extends BilibiliClient {
 
   void _observe(Response<dynamic> res) {
     final trace = StartupTrace.current;
-    if (trace == null || trace.done || trace.restriction != null) return;
+    final tracked = trace != null && !trace.done && trace.restriction == null;
     final status = res.statusCode;
-    trace.response(status);
-    if (trace.step == StartupStep.prefix && res.data is ResponseBody) {
-      final body = res.data as ResponseBody;
-      trace.prefixBytes = 0;
-      body.stream = body.stream.map((chunk) {
-        if (!trace.done) trace.prefixBytes += chunk.length;
-        return chunk;
-      });
+    if (tracked) {
+      trace.response(status);
+      if (trace.step == StartupStep.prefix && res.data is ResponseBody) {
+        final body = res.data as ResponseBody;
+        trace.prefixBytes = 0;
+        body.stream = body.stream.map((chunk) {
+          if (!trace.done) trace.prefixBytes += chunk.length;
+          return chunk;
+        });
+      }
     }
     // The same denial can be reported inside an otherwise successful API
     // envelope. Read only the numeric code, never retain the response.
@@ -89,16 +92,22 @@ class PlaybackSource extends BilibiliClient {
                 '',
           )
         : null;
-    if (status == 412 || status == 403 || status == 429 || code != null) {
-      final error = SourceException(
-        status == 429 ? 'rate-limited' : 'restricted',
-        '来源暂时限制请求，请稍后重试',
-        code: code ?? status,
-        retryAfter: _retryDelay(res.headers['retry-after']?.firstOrNull),
-      );
-      trace.restriction = error;
-      backOff(error);
+    if (status != 412 && status != 403 && status != 429 && code == null) return;
+    // UI search/metadata/comment calls outside StartupTrace share this client;
+    // enter cooldown on their first API denial so retries cannot fan out.
+    if (!tracked &&
+        (res.requestOptions.uri.host != 'api.bilibili.com' ||
+            restriction != null)) {
+      return;
     }
+    final error = SourceException(
+      status == 429 ? 'rate-limited' : 'restricted',
+      '来源暂时限制请求，请稍后重试',
+      code: code ?? status,
+      retryAfter: _retryDelay(res.headers['retry-after']?.firstOrNull),
+    );
+    if (tracked) trace.restriction = error;
+    backOff(error);
   }
 
   // Only successful, raw, default-order first pages. Never cache URLs here.

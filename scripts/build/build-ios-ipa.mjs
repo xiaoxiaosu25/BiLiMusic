@@ -19,6 +19,29 @@ function signedIpa(directory) {
   return path.join(directory, files[0].name);
 }
 
+function signingConfigurationError({root, options}) {
+  const parentConfig = options.env?.XCODE_XCCONFIG_FILE?.trim();
+  if (parentConfig) {
+    const resolved = path.resolve(options.cwd, parentConfig);
+    if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
+      return `XCODE_XCCONFIG_FILE does not exist: ${resolved}`;
+    }
+    return null;
+  }
+  let project = '';
+  try {
+    project = fs.readFileSync(path.join(root, 'ios', 'Runner.xcodeproj', 'project.pbxproj'), 'utf8');
+  } catch {
+    project = '';
+  }
+  if (/DEVELOPMENT_TEAM\s*=\s*"?[A-Za-z0-9]{10}"?\s*;/.test(project)) return null;
+  return 'Signed iOS IPA export requires an Apple development team and provisioning profile. ' +
+    'Set XCODE_XCONFIG_FILE to a protected xcconfig outside the repository (for example with ' +
+    'DEVELOPMENT_TEAM, CODE_SIGN_STYLE and PROVISIONING_PROFILE_SPECIFIER), or configure ' +
+    'DEVELOPMENT_TEAM in the Xcode project. Use --unsigned only for local build verification; ' +
+    'unsigned IPAs are not distribution artifacts.';
+}
+
 export function buildIosIpa({root, paths, plan, flutterInvocation}) {
   const outputDir = plan.outputDir
     ? path.resolve(plan.outputDir)
@@ -50,6 +73,10 @@ export function buildIosIpa({root, paths, plan, flutterInvocation}) {
       ...(plan.unsigned ? ['--no-codesign'] : []),
       ...(plan.adHoc ? ['--export-method=ad-hoc'] : []),
     ]);
+    if (!plan.unsigned) {
+      const signingError = signingConfigurationError({root, options});
+      if (signingError) throw new Error(signingError);
+    }
     const parentConfig = options.env.XCODE_XCCONFIG_FILE;
     const entitlement = plan.carplay ? 'Runner.entitlements' : 'Runner-NoCarPlay.entitlements';
     const config = path.join(locked, 'Signing.xcconfig');

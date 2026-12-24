@@ -6,7 +6,7 @@ import 'package:studio_player/studio_player.dart';
 import '../app_state.dart';
 import '../data/artwork_url.dart';
 import '../data/models.dart';
-import '../ui/artwork_image.dart';
+import '../data/artwork_cache.dart';
 
 const _carPlayPlayModeCycle = <PlayMode>[
   PlayMode.sequence,

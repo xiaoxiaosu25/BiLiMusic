@@ -1400,7 +1400,7 @@ class PlaybackController extends ChangeNotifier {
   }
 
   Future<void> resume() async {
-    if (_needsRefresh && _online?.restriction != null) return;
+    if (_needsRefresh && _remoteLease && _online?.restriction != null) return;
     final revision = ++_intentRevision;
     final controlRevision = ++_playbackControlRevision;
     _resumeOnFocusRevision = null;
@@ -1816,7 +1816,11 @@ class PlaybackController extends ChangeNotifier {
         failure.kind == 'restricted' || failure.kind == 'rate-limited';
     if (restricted) _online?.backOff(failure);
     final transport = failure.kind == 'transport' && _remoteLease;
-    if (transport || failure.kind == 'decode') _needsRefresh = true;
+    // A stream denied mid-playback must re-resolve after cooldown instead of
+    // resuming the rejected URL, while local media is unrelated to online limits.
+    if (transport || failure.kind == 'decode' || restricted) {
+      _needsRefresh = true;
+    }
     if (!_canWatchPlayback) return;
     if (failure.kind == 'audio-output') {
       // libmpv can log an output error during a successful seek/resume.

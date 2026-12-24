@@ -910,7 +910,7 @@ packages:
       path: "vendor/studio_music_sources"
       relative: true
     source: path
-    version: "0.4.10"
+    version: "0.4.11"
   studio_player:
     dependency: "direct main"
     description:

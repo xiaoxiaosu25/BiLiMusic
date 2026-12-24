@@ -1,7 +1,7 @@
 {
   "format": "studio-dart-inputs",
   "version": 1,
-  "exportedAt": "2026-12-23T17:00:15.334Z",
+  "exportedAt": "2026-12-24T08:27:52.195Z",
   "packages": [
     {
       "name": "studio_player",
@@ -17,13 +17,14 @@
     },
     {
       "name": "studio_music_sources",
-      "version": "0.4.10",
+      "version": "0.4.11",
       "source": "platform/packages/audio-video/music-sources/dart",
       "input": "vendor/studio_music_sources",
       "base": "0.4.8",
       "modules": [
         "lib/src/song_match.dart",
-        "lib/src/bilibili.dart"
+        "lib/src/bilibili.dart",
+        "lib/src/audio_prefix.dart"
       ]
     }
   ]

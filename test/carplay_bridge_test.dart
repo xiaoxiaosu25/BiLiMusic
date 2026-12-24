@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
@@ -382,6 +383,66 @@ void main() {
     expect(vault.reads, 2);
   });
 
+  test('换号、退出登录和应用关闭都作废旧的账号验证', () async {
+    final source = _PendingAccountSource();
+    final vault = IsolatedCredentialVault();
+    final app = await openApp(vault: vault, source: source);
+    final oldRequest = source.nextRequest();
+    final oldLogin = app.acceptCookie('fixture-old');
+    final old = await oldRequest;
+    final newRequest = source.nextRequest();
+    final newLogin = app.acceptCookie('fixture-new');
+    final current = await newRequest;
+    expect(old.token?.isCancelled, isTrue);
+    current.result.complete(const AccountInfo('42', '当前账号', null));
+    await newLogin;
+    old.result.complete(const AccountInfo('17', '旧账号', null));
+    await oldLogin;
+    expect(app.account?.id, '42');
+    expect(await vault.readBilibili(), 'fixture-new');
+
+    final refreshRequest = source.nextRequest();
+    final refresh = app.checkAccount();
+    final beforeLogout = await refreshRequest;
+    await app.logout();
+    expect(beforeLogout.token?.isCancelled, isTrue);
+    beforeLogout.result.complete(const AccountInfo('42', '当前账号', null));
+    await refresh;
+    expect(app.account, isNull);
+    expect(await vault.readBilibili(), isNull);
+
+    final lastRequest = source.nextRequest();
+    final lastCheck = app.checkAccount();
+    final beforeClose = await lastRequest;
+    await app.shutdown(persistQueue: false);
+    expect(beforeClose.token?.isCancelled, isTrue);
+    expect(app.accountVerifying, isFalse);
+    beforeClose.result.complete(const AccountInfo('42', '当前账号', null));
+    await lastCheck;
+    expect(app.account, isNull);
+  });
+
+  test('关闭等待已排队的凭据写入完成', () async {
+    final vault = _PendingSaveVault();
+    final source = _PendingAccountSource();
+    final app = await openApp(vault: vault, source: source);
+    final login = app.acceptCookie('fixture-save');
+    await vault.started.future;
+    final logout = app.logout();
+    var closed = false;
+    final shutdown = app
+        .shutdown(persistQueue: false)
+        .then((_) => closed = true);
+    await Future<void>.delayed(Duration.zero);
+    expect(closed, isFalse);
+    vault.release.complete();
+    await login;
+    await logout;
+    await shutdown;
+    expect(source.requests, 0);
+    expect(await vault.readBilibili(), isNull);
+  });
+
   test('歌曲合并后 CarPlay 仍按规范 ID 识别收藏状态并支持切换', () async {
     final app = await openApp();
     final canonical = app.library.saveSource(
@@ -437,6 +498,40 @@ class _AccountSource extends BilibiliClient {
   @override
   Future<AccountInfo?> account({CancelToken? cancelToken}) async =>
       const AccountInfo('42', '车机账号', null);
+}
+
+typedef _AccountRequest = ({
+  CancelToken? token,
+  Completer<AccountInfo?> result,
+});
+
+class _PendingAccountSource extends BilibiliClient {
+  var requests = 0;
+  var _next = Completer<_AccountRequest>();
+
+  Future<_AccountRequest> nextRequest() => _next.future;
+
+  @override
+  Future<AccountInfo?> account({CancelToken? cancelToken}) {
+    requests++;
+    final result = Completer<AccountInfo?>();
+    final next = _next;
+    _next = Completer<_AccountRequest>();
+    next.complete((token: cancelToken, result: result));
+    return result.future;
+  }
+}
+
+class _PendingSaveVault extends IsolatedCredentialVault {
+  final started = Completer<void>();
+  final release = Completer<void>();
+
+  @override
+  Future<void> saveBilibili(String value) async {
+    started.complete();
+    await release.future;
+    await super.saveBilibili(value);
+  }
 }
 
 class _FixedRandom implements Random {

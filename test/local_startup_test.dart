@@ -2,13 +2,16 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:bilimusic/app/startup_options.dart';
 import 'package:bilimusic/app_state.dart';
 import 'package:bilimusic/data/credentials.dart';
 import 'package:bilimusic/data/library_store.dart';
 import 'package:bilimusic/playback/controller.dart';
 import 'package:bilimusic/playback/models.dart';
+import 'package:bilimusic/validation/startup_verification.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 import 'package:studio_lyrics/studio_lyrics.dart';
 import 'package:studio_music_sources/studio_music_sources.dart';
 
@@ -35,6 +38,42 @@ class _AccountSource extends BilibiliClient {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('隔离验收报告必须位于资料目录内且不覆盖启动数据', () async {
+    final runtime = Directory(
+      Platform.environment['BILIMUSIC_TEST_RUNTIME'] ??
+          Directory.systemTemp.path,
+    )..createSync(recursive: true);
+    final root = runtime.createTempSync('startup-report-');
+    addTearDown(() => root.deleteSync(recursive: true));
+    final data = p.join(root.path, 'isolated data');
+    final other = p.join(root.path, 'isolated data other');
+    final database = p.join(data, 'library.sqlite');
+    Future<String?> report(String path) => StartupVerification(
+      StartupOptions.parse(['--smoke', '--data-dir=$data', '--report=$path']),
+    ).resolveReportPath(data);
+
+    final inside = p.join(data, 'report.json');
+    expect(await report(inside), inside);
+    for (final conflict in [
+      p.join(other, 'report.json'),
+      p.join(data, '..', 'report.json'),
+      data,
+      database,
+      p.join(data, 'library.sqlite-wal'),
+      p.join(data, 'logs', 'client.jsonl'),
+      p.join(data, 'artwork-cache', 'cover.img'),
+    ]) {
+      await expectLater(report(conflict), throwsArgumentError);
+    }
+    expect(Directory(data).existsSync(), isFalse);
+    expect(
+      await StartupVerification(
+        StartupOptions.parse(['--data-dir=$data', '--report=$database']),
+      ).resolveReportPath(data),
+      isNull,
+    );
+  });
+
   for (final scenario in [
     'anonymous',
     'slow',

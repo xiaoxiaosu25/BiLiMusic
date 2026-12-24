@@ -1,6 +1,6 @@
 name: studio_music_sources
 description: Native Dart music source contracts and explicit Bilibili/catalogue adapters.
-version: 0.4.10
+version: 0.4.11
 publish_to: none
 environment:
   sdk: '>=3.10.0 <4.0.0'

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bilimusic/app_state.dart';
+import 'package:bilimusic/data/artwork_cache.dart';
 import 'package:bilimusic/data/credentials.dart';
 import 'package:bilimusic/data/library_store.dart';
 import 'package:bilimusic/platform/desktop.dart';
@@ -11,13 +12,15 @@ import 'package:bilimusic/platform/mobile_audio.dart';
 import 'package:bilimusic/platform/native_window.dart';
 import 'package:bilimusic/playback/controller.dart';
 import 'package:bilimusic/playback/models.dart';
-import 'package:bilimusic/ui/artwork_image.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:studio_lyrics/studio_lyrics.dart';
 import 'package:studio_music_sources/studio_music_sources.dart';
 
 import 'test_support.dart';
+
+const _png1 =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
 Future<void> until(bool Function() condition) async {
   for (var attempt = 0; attempt < 200; attempt++) {
@@ -224,14 +227,12 @@ void main() {
   test('iOS 本地封面缓存模式在时长更新时不回退 https 且响应 data:image 变更', () async {
     await HttpOverrides.runWithHttpOverrides(() async {
       ArtworkDiskCache.useVerificationDirectory(directory.path);
-      const png1 =
-          'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
       const png2 =
           'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       addTearDown(() => server.close(force: true));
-      final pngBytes = base64Decode(png1.split(',').last);
+      final pngBytes = base64Decode(_png1.split(',').last);
       server.listen((request) async {
         if (request.uri.path == '/cover.png') {
           request.response.headers.contentType = ContentType('image', 'png');
@@ -280,8 +281,7 @@ void main() {
       published.clear();
       engine.durationEvents.add(const Duration(seconds: 245));
       await until(
-        () =>
-            handler.mediaItem.value?.duration == const Duration(seconds: 245),
+        () => handler.mediaItem.value?.duration == const Duration(seconds: 245),
       );
       expect(handler.mediaItem.value?.artUri, cachedUri);
       expect(published, everyElement(cachedUri));
@@ -289,7 +289,7 @@ void main() {
       // Embedded data:image/ artwork changes must also trigger a new cached file:// URI.
       expect(
         await app.playback.playItems([
-          const PlaybackItem(title: '内嵌封面', artwork: png1),
+          const PlaybackItem(title: '内嵌封面', artwork: _png1),
         ]),
         isTrue,
       );
@@ -311,6 +311,66 @@ void main() {
             handler.mediaItem.value?.artUri?.scheme == 'file' &&
             handler.mediaItem.value?.artUri != embeddedUri1,
       );
+    }, AppArtworkHttpOverrides());
+  });
+
+  test('迟到的远程封面不替换新曲封面，同目录的缓存请求共享下载', () async {
+    await HttpOverrides.runWithHttpOverrides(() async {
+      ArtworkDiskCache.useVerificationDirectory(directory.path);
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final received = Completer<void>();
+      final release = Completer<void>();
+      final pngBytes = base64Decode(_png1.split(',').last);
+      var requests = 0;
+      server.listen((request) async {
+        requests++;
+        if (!received.isCompleted) received.complete();
+        await release.future;
+        request.response.headers.contentType = ContentType('image', 'png');
+        request.response.add(pngBytes);
+        await request.response.close();
+      });
+      addTearDown(() async {
+        if (!release.isCompleted) release.complete();
+        await server.close(force: true);
+      });
+
+      final url = 'http://127.0.0.1:${server.port}/slow.png';
+      final player = (await open()).playback;
+      final handler = BiLiAudioHandler(useLocalArtworkCache: true)
+        ..bind(player);
+      addTearDown(() => handler.unbind(player));
+      expect(
+        await player.playItems([PlaybackItem(title: '旧曲', artwork: url)]),
+        isTrue,
+      );
+      await received.future.timeout(const Duration(seconds: 2));
+      final pending = ArtworkDiskCache.ensureCachedFilePath(url);
+      expect(
+        await player.playItems([
+          const PlaybackItem(title: '新曲', artwork: _png1),
+        ]),
+        isTrue,
+      );
+      await until(() => handler.mediaItem.value?.artUri?.scheme == 'file');
+      final current = handler.mediaItem.value!;
+      expect(current.title, '新曲');
+
+      // A pending download must stay with its original disk cache scope.
+      ArtworkDiskCache.useVerificationDirectory(
+        p.join(directory.path, 'other-run'),
+      );
+      release.complete();
+      final downloaded = await pending.timeout(const Duration(seconds: 2));
+      expect(downloaded, isNotNull);
+      expect(
+        p.isWithin(p.join(directory.path, 'artwork-cache'), downloaded!),
+        isTrue,
+      );
+      expect(await ArtworkDiskCache.cachedFilePath(url), isNull);
+      expect(requests, 1);
+      expect(handler.mediaItem.value?.artUri, current.artUri);
+      expect(handler.mediaItem.value?.title, '新曲');
     }, AppArtworkHttpOverrides());
   });
 

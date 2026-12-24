@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 
 import '../data/artwork_url.dart';
+import '../data/artwork_cache.dart' show dataArtworkBytes;
 import 'artwork_image.dart';
 import 'desktop_dropdown.dart';
 import 'desktop_menu.dart';

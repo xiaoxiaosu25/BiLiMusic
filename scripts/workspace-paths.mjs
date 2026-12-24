@@ -37,7 +37,18 @@ function isFile(file) {
   try {
     return fs.statSync(file, {throwIfNoEntry: false})?.isFile() ?? false;
   } catch (error) {
-    if (error.code === 'ENOTDIR') return false;
+    if (['ENOENT', 'ENOTDIR', 'EINVAL'].includes(error.code)) return false;
+    if (['EACCES', 'EPERM', 'UNKNOWN'].includes(error.code)) {
+      // Windows Store App Execution Aliases (e.g. WindowsApps/pwsh.exe) deny
+      // stat() on the reparse point while lstat() and process launch succeed.
+      // Malformed PATH entries may also report UNKNOWN; skip them via lstat.
+      try {
+        const entry = fs.lstatSync(file, {throwIfNoEntry: false});
+        return entry != null && !entry.isDirectory();
+      } catch {
+        return false;
+      }
+    }
     throw error;
   }
 }
@@ -168,8 +179,13 @@ export function flutterExecutable(selected = paths, env = process.env) {
   throw new Error('Flutter not found. Install the SDK version in .flutter-version and set FLUTTER_SDK or add its bin directory to PATH.');
 }
 
-export function powerShellExecutable() {
-  const executable = executableOnPath('pwsh.exe', process.env);
+export function powerShellExecutable(env = process.env) {
+  if (env.BILIMUSIC_PWSH) {
+    const explicit = path.resolve(env.BILIMUSIC_PWSH);
+    if (isFile(explicit)) return explicit;
+    throw new Error('BILIMUSIC_PWSH must point to a PowerShell 7 (pwsh) executable file.');
+  }
+  const executable = executableOnPath('pwsh.exe', env);
   if (!executable) throw new Error('PowerShell 7 (pwsh) is required on Windows. Install it and add it to PATH.');
   return executable;
 }

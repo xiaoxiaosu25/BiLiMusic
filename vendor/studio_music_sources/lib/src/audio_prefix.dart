@@ -5,6 +5,36 @@ import 'package:dio/dio.dart';
 
 import 'contracts.dart';
 
+SourceException? _restrictionOf(Object error) {
+  const limitedKinds = {'restricted', 'rate-limited'};
+  if (error is SourceException) {
+    return limitedKinds.contains(error.kind) ? error : null;
+  }
+  if (error is DioException) {
+    final inner = error.error;
+    if (inner is SourceException && limitedKinds.contains(inner.kind)) {
+      return inner;
+    }
+    final status = error.response?.statusCode;
+    if (status == 412 || status == 429) {
+      final wait = int.tryParse(
+        error.response?.headers.value('retry-after') ?? '',
+      );
+      return SourceException(
+        status == 429 ? 'rate-limited' : 'restricted',
+        status == 429
+            ? '来源请求过于频繁，请稍后再试'
+            : 'B站请求被临时拦截（HTTP 412），请稍后重试',
+        code: status,
+        retryAfter: wait == null
+            ? null
+            : Duration(seconds: wait.clamp(1, 300)),
+      );
+    }
+  }
+  return null;
+}
+
 /// Bounded first-segment check, independent of a decoder or playback state.
 /// Only alternate URLs for this exact format are eligible. This is not a claim
 /// that the complete file will decode; the host must validate its actual open.
@@ -43,10 +73,14 @@ Future<AudioTrack> checkAudioPrefix(
         bitDepth: track.bitDepth,
         channels: track.channels,
       );
-    } catch (_) {
+    } catch (error) {
       if (cancelToken?.isCancelled == true) {
         throw const SourceException('cancelled', '音轨检查已取消');
       }
+      // Rate limits and risk-control denials apply to the session or client, not
+      // to one CDN mirror: never fan out to alternate CDNs after a 412/429.
+      final limited = _restrictionOf(error);
+      if (limited != null) throw limited;
     } finally {
       token.cancel();
     }

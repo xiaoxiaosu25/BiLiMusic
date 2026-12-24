@@ -6,17 +6,17 @@
 
 | 材料 | 来源与条款 | 分发处理 |
 | --- | --- | --- |
-| `studio_music_sources` `0.4.10`、`studio_lyrics` `0.1.3`、`studio_player` `0.1.4` | Studio 自维护的 Dart 包。固定版本、来源及局部导出记录见 [vendor/manifest.json](vendor/manifest.json)。 | 已确认三个 Dart 包可随 BiLiMusic 源码放到 GitHub。二进制分发另行确认。来源包的应用级材料见下文。 |
+| `studio_music_sources` `0.4.11`、`studio_lyrics` `0.1.3`、`studio_player` `0.1.4` | Studio 自维护的 Dart 包。固定版本、来源及局部导出记录见 [vendor/manifest.json](vendor/manifest.json)。 | 已确认三个 Dart 包可随 BiLiMusic 源码放到 GitHub。二进制分发另行确认。来源包的应用级材料见下文。 |
 | `assets/lyrics/{s2t,t2s}.tsv.gz` | 由 OpenCC 1.4.2 的四份 Apache-2.0 文本字典重新导出。数据选择、字形修改和生成命令见 [OpenCC 词表说明](assets/lyrics/OPENCC-NOTICE.md)。[上游版本与许可](https://github.com/BYVoid/OpenCC/blob/ver.1.4.2/LICENSE) | 源码和运行包均保留来源、修改说明、[许可全文](LICENSES/OpenCC-1.4.2.txt)及[作者署名](LICENSES/OpenCC-1.4.2-AUTHORS.txt)。 |
 | `BiLiMusicLatin-VF.ttf` | 从 Noto Sans CJK SC `2.004` 提取拉丁字母、数字和标点，保留可变字重并改名为 `BiLiMusic Latin`。字体内部记录 OFL 1.1 和 Adobe 原版权。[上游版本](https://github.com/notofonts/noto-cjk/releases/tag/Sans2.004) | 保留 [OFL 全文及原版权声明](assets/fonts/OFL-NotoSansCJK.txt) 和改名信息。源码与包含该字体的运行包都需带上声明。 |
 | Phosphor、Cupertino、Material 图标 | `phosphoricons_flutter 1.1.1` 及其 Phosphor 字体为 MIT。`cupertino_icons 1.0.9` 为 MIT。Flutter 自带 Material 图标使用 Apache-2.0。[Phosphor 许可](https://github.com/phosphor-icons/core/blob/main/LICENSE) · [Cupertino 许可](https://pub.dev/packages/cupertino_icons/versions/1.0.9/license) · [Material 许可](https://github.com/google/material-design-icons/blob/master/LICENSE) | 源码保留依赖版本。运行包保留 Flutter 构建的 `NOTICES.Z` 和相应版权、许可文字。 |
-| BiLiMusic 应用图标 | 项目几何素材，有 [SVG 源](assets/app_icon.svg)、[来源记录](assets/app_icon.png.json) 和 Windows 生成脚本 [create-icon.ps1](scripts/create-icon.ps1)。 | 项目图标按项目自身的权利范围交付。宿主最终图标按对应平台产物复核。 |
+| BiLiMusic 应用图标 | 项目几何素材，有 [SVG 源](assets/app_icon.svg)、[来源记录](assets/app_icon.png.json) 和 Windows 生成脚本 [create-icon.ps1](scripts/tools/create-icon.ps1)。 | 项目图标按项目自身的权利范围交付。宿主最终图标按对应平台产物复核。 |
 | `assets/vinyl-black-red.webp`、`assets/welcome-listening-desk.png` | BiLiMusic 项目几何素材，由绘制脚本从颜色、纹理与形状参数生成。生成方式见[内置图源说明](assets/ARTWORK-SOURCES.md)。 | 两份替换图按项目自有素材的权利范围交付。 |
 | Android Gradle wrapper | 独立目录实测由 Flutter `3.50.0` 的 SDK 缓存补齐 `gradlew`、`gradlew.bat` 和 wrapper JAR。JAR 自报的引导器版本为 `2.10`，属性文件指定的 Gradle 发行版本为 `9.5.0`。[Gradle Wrapper 说明](https://docs.gradle.org/current/userguide/gradle_wrapper.html) · [9.5.0 发行许可](https://github.com/gradle/gradle/blob/v9.5.0/LICENSE) | 源码保留属性配置，构建时由所用 Flutter SDK 生成其余文件。Gradle 构建工具由开发环境提供。 |
 
 ## 取源配置
 
-固定来源包 `0.4.10` 移除了作者投稿的 App 备用请求及其内置应用凭据。作者投稿与关注动态继续使用原网页接口，受限时显示来源错误。账号 Cookie 由应用的登录流程和系统凭据存储管理。官方开放能力的适用范围见[哔哩哔哩开放平台](https://openhome.bilibili.com/)。
+固定来源包自 `0.4.10` 起（当前固定 `0.4.11`）移除了作者投稿的 App 备用请求及其内置应用凭据。作者投稿与关注动态继续使用原网页接口，受限时显示来源错误。账号 Cookie 由应用的登录流程和系统凭据存储管理。官方开放能力的适用范围见[哔哩哔哩开放平台](https://openhome.bilibili.com/)。
 
 ## Dart 依赖和 Windows x64 原生文件
 

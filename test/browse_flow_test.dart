@@ -67,7 +67,11 @@ class PendingBrowseFixture extends BrowseFixtureAdapter {
 }
 
 class AvatarBackfillSource extends BilibiliClient {
+  AvatarBackfillSource({this.gate});
+
+  final Completer<void>? gate;
   final queries = <String>[];
+  CancelToken? profileToken;
 
   @override
   Future<SourcePage<Creator>> searchUsers(
@@ -77,6 +81,8 @@ class AvatarBackfillSource extends BilibiliClient {
     CancelToken? cancelToken,
   }) async {
     queries.add(query);
+    profileToken = cancelToken;
+    if (gate != null) await gate!.future;
     return const SourcePage([
       Creator(
         '301',
@@ -147,6 +153,23 @@ void main() {
     title: '有何不可',
     artists: ['许嵩'],
   );
+
+  test('退出取消作者资料回填，迟到结果不通知界面', () async {
+    final gate = Completer<void>();
+    final source = AvatarBackfillSource(gate: gate);
+    create(source: source);
+    var notifications = 0;
+    app.addListener(() => notifications++);
+    app.setFollow(const Creator('301', '待补全作者'), true);
+    expect(source.queries, ['待补全作者']);
+    expect(source.profileToken?.isCancelled, isFalse);
+    final before = notifications;
+    await app.shutdown(persistQueue: false);
+    expect(source.profileToken?.isCancelled, isTrue);
+    gate.complete();
+    await Future<void>.delayed(Duration.zero);
+    expect(notifications, before);
+  });
 
   testWidgets('S02 点击选错了改为第二 P，当前重复项、原队列和默认版本正确', (tester) async {
     tester.view.devicePixelRatio = 1;

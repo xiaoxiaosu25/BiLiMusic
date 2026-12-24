@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {root, paths} from './workspace-paths.mjs';
+import {root, paths, flutterExecutable} from '../workspace-paths.mjs';
 
 // Build the requested commit with the current measurement entry point only.
 // The active checkout and its build remain available while this runs.
@@ -17,16 +17,32 @@ export function runBenchmarkBaseline() {
   if (exported.error || exported.status !== 0) throw exported.error ?? new Error(exported.stderr);
   const extracted = spawnSync('tar', ['-xf', archive, '-C', checkout], {encoding: 'utf8'});
   if (extracted.error || extracted.status !== 0) throw extracted.error ?? new Error(extracted.stderr);
-  const declaration = JSON.parse(fs.readFileSync(path.join(root, 'workspace.paths.json'), 'utf8'));
-  const baselinePaths = {...paths,
+  const baselinePaths = {
     build: path.join(paths.build, `baseline-${stamp}`),
     artifacts: evidenceRoot,
     testRuntime: path.join(runtime, 'runs'),
+    cache: paths.cache,
+    instance: path.join(runtime, 'data'),
   };
-  declaration.paths = Object.fromEntries(Object.entries(baselinePaths).map(([key, value]) => [key, path.relative(checkout, value)]));
-  fs.writeFileSync(path.join(checkout, 'workspace.paths.json'), JSON.stringify(declaration, null, 2));
-  for (const file of ['lib/validation/library_benchmark.dart', 'scripts/workspace.mjs', 'scripts/benchmark-report.mjs']) {
-    fs.copyFileSync(path.join(root, file), path.join(checkout, file));
+  fs.copyFileSync(path.join(root, 'workspace.paths.json'), path.join(checkout, 'workspace.paths.json'));
+  fs.writeFileSync(path.join(checkout, 'workspace.paths.local.json'), JSON.stringify(baselinePaths, null, 2));
+  // Overlay the current measurement and the scripts used by get, build and benchmark.
+  for (const file of [
+    'lib/validation/library_benchmark.dart',
+    'scripts/workspace.mjs',
+    'scripts/workspace-paths.mjs',
+    'scripts/build/build-outputs.mjs',
+    'scripts/dev/flutter.ps1',
+    'scripts/dev/plugin-links.ps1',
+    'scripts/verify/verify-windows.mjs',
+    'scripts/verify/playback-report.mjs',
+    'scripts/verify/smoke-report.mjs',
+    'scripts/verify/settings-report.mjs',
+    'scripts/benchmark/benchmark-report.mjs',
+  ]) {
+    const target = path.join(checkout, file);
+    fs.mkdirSync(path.dirname(target), {recursive: true});
+    fs.copyFileSync(path.join(root, file), target);
   }
   const mainPath = path.join(checkout, 'lib', 'main.dart');
   let entry = fs.readFileSync(mainPath, 'utf8').replace(/\r\n/g, '\n');
@@ -46,10 +62,11 @@ export function runBenchmarkBaseline() {
   fs.writeFileSync(path.join(evidenceRoot, 'baseline-manifest.json'), JSON.stringify(manifest, null, 2));
   const log = fs.openSync(path.join(evidenceRoot, 'build-and-benchmark.log'), 'w');
   try {
+    const env = {...process.env, FLUTTER_SDK: path.dirname(path.dirname(flutterExecutable()))};
     for (const args of [['get'], ['build', 'windows'], ['benchmark', 'windows', '--label=before']]) {
       console.log(`Baseline: node scripts/workspace.mjs ${args.join(' ')}`);
       const result = spawnSync(process.execPath, ['scripts/workspace.mjs', ...args], {
-        cwd: checkout, stdio: ['ignore', log, log], timeout: 600000,
+        cwd: checkout, env, stdio: ['ignore', log, log], timeout: 600000,
       });
       if (result.error || result.status !== 0) throw result.error ?? new Error(`Baseline ${args[0]} exited ${result.status}; see ${evidenceRoot}`);
     }
