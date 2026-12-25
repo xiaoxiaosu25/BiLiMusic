@@ -34,4 +34,4 @@
 
 ## 其他平台的原生依赖
 
-Android 的 `media_kit_libs_android_audio 1.3.8` 配置使用 [音频库 v1.1.8](https://github.com/media-kit/libmpv-android-audio-build/releases/tag/v1.1.8)。iOS 和 macOS 的音频包装包均锁定 `1.1.4`，构建规则引用 [Darwin 音频框架 v0.6.0](https://github.com/media-kit/libmpv-darwin-build/releases/tag/v0.6.0)。Linux 的 `media_kit_libs_linux 1.2.1` 还涉及 [mimalloc v2.1.2](https://github.com/microsoft/mimalloc/blob/v2.1.2/LICENSE) 的安装方式。各目标必须从最终文件、架构及依赖清单核对实际使用的播放器、编解码器和其他原生库，随附对应许可和所需源码材料。本次实物盘点覆盖既有 Windows x64 Release。
+Android 和 iOS/iPadOS 发布包的原生播放器版本、构建脚本、补丁及许可见[发布包的原生播放器源码](docs/native-runtime-sources.md)。macOS 的音频包装包同样锁定 `1.1.4`，引用 [Darwin 音频框架 v0.6.0](https://github.com/media-kit/libmpv-darwin-build/releases/tag/v0.6.0)。Linux 的 `media_kit_libs_linux 1.2.1` 还涉及 [mimalloc v2.1.2](https://github.com/microsoft/mimalloc/blob/v2.1.2/LICENSE) 的安装方式。

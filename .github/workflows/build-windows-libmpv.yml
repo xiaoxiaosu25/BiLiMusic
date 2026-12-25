@@ -1,0 +1,33 @@
+name: Build LGPL Windows audio runtime
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Install Windows cross-compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            gcc-mingw-w64-x86-64-posix meson ninja-build pkgconf
+
+      - name: Build runtime and collect sources
+        run: bash scripts/build/windows-libmpv.sh "$RUNNER_TEMP/bilimusic-libmpv" "$PWD/artifacts/windows-libmpv"
+
+      - name: Upload runtime and build materials
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: BiLiMusic-Windows-x64-libmpv
+          path: artifacts/windows-libmpv
+          if-no-files-found: error
