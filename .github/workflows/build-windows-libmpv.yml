@@ -20,7 +20,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y \
-            gcc-mingw-w64-x86-64-posix meson ninja-build pkgconf
+            gcc-mingw-w64-x86-64-posix g++-mingw-w64-x86-64-posix meson ninja-build pkgconf
 
       - name: Build runtime and collect sources
         run: bash scripts/build/windows-libmpv.sh "$RUNNER_TEMP/bilimusic-libmpv" "$PWD/artifacts/windows-libmpv"

@@ -4,8 +4,8 @@
 
 ## Windows x64
 
-- GitHub 的 Windows 安装包使用独立编译的 `libmpv-2.dll`。[Windows 音频运行库工作流](../.github/workflows/build-windows-libmpv.yml)使用 [构建脚本](../scripts/build/windows-libmpv.sh)，基于 [mpv 0.36.0](https://github.com/mpv-player/mpv/tree/v0.36.0)、[FFmpeg 6.1.4](https://ffmpeg.org/releases/ffmpeg-6.1.4.tar.xz)与 media-kit 的 [音频构建补丁](https://github.com/media-kit/libmpv-darwin-build/blob/4286f5557bdccc0747030e3c376ce5cd160a96a0/patches/mpv-remove-libass.patch)。
-- 安装目录中的 `LICENSES/libmpv/` 随附相应源码归档、补丁、构建脚本、交叉编译配置和许可。程序退出后，可以替换应用目录中 ABI 兼容的 `libmpv-2.dll`。SMTC 的 Rust 依赖许可见安装目录中的 `LICENSES/SMTC-Rust-Notices.txt`。
+- GitHub 的 Windows 安装包使用独立编译的 `libmpv-2.dll`。[Windows 音频运行库工作流](../.github/workflows/build-windows-libmpv.yml)使用 [构建脚本](../scripts/build/windows-libmpv.sh)，基于 [mpv 0.36.0](https://github.com/mpv-player/mpv/tree/v0.36.0)、[FFmpeg 6.1.4](https://ffmpeg.org/releases/ffmpeg-6.1.4.tar.xz)、[libass 0.17.4](https://github.com/libass/libass/tree/0.17.4)、[FreeType 2.13.3](https://github.com/freetype/freetype/tree/VER-2-13-3)、[FriBidi 1.0.16](https://github.com/fribidi/fribidi/tree/v1.0.16)和 [HarfBuzz 10.4.0](https://github.com/harfbuzz/harfbuzz/tree/10.4.0)。
+- 安装目录中的 `LICENSES/libmpv/` 随附相应源码归档、构建脚本、交叉编译配置和许可。程序退出后，可以替换应用目录中 ABI 兼容的 `libmpv-2.dll`。SMTC 的 Rust 依赖许可见安装目录中的 `LICENSES/SMTC-Rust-Notices.txt`。
 
 ## Android arm64
 
