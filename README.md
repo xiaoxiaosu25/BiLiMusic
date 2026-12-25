@@ -13,7 +13,13 @@ BiLiMusic 是一款基于 Flutter 的独立音乐客户端。你可以搜索 B �
 
 ## 下载与运行
 
-当前源码版本为 `0.2.0-rc.2+7`，暂无公开安装包。Windows 可从源码构建。按[开发环境](docs/development.md)准备 Node.js、Flutter 和 Windows 工具链后，在仓库根目录执行以下命令。
+当前源码版本为 `0.2.0-rc.2+7`。在 [GitHub Releases](https://github.com/xiaoxiaosu25/BiLiMusic/releases) 查看已发布版本和下载文件。
+
+- Windows x64 下载 `Setup.exe`，双击安装。
+- Android arm64 下载 APK 并打开安装。从旧版 Debug 签名包迁移时，先备份歌库，再卸载旧版并安装。
+- iPhone 和 iPad 下载 `unsigned.ipa`，安装前需自行签名。这个构建的发布范围为普通 iPhone 和 iPad。
+
+Windows 也可从源码构建。按[开发环境](docs/development.md)准备 Node.js、Flutter 和 Windows 工具链后，在仓库根目录执行以下命令。
 
 ```powershell
 node scripts/workspace.mjs get
@@ -27,10 +33,10 @@ Windows x64 Release 位于 `build/windows/x64/runner/Release/`，启动其中的
 | 平台 | 当前证据 |
 | --- | --- |
 | Windows x64 | 独立目录完成 Release 构建、静态分析和自动测试。首页截图来自隔离的原生客户端。 |
-| Android | 已验证构建配置和 Gradle wrapper 生成。当前版本的 APK、设备流程和正式签名待复验。 |
+| Android | 已构建 arm64 APK。使用同一签名的 x64 构建在模拟器验证安装、启动、播放、后台控制和重开。 |
 | macOS | 保留原生宿主，当前版本构建和实机流程待验证。 |
 | Linux | 保留原生宿主，当前版本构建和实机流程待验证。 |
-| iOS / iPadOS | 保留原生宿主及 CarPlay 接入，当前版本构建、签名和实机流程待验证。 |
+| iOS / iPadOS | 公共构建入口生成供自行签名的 arm64 IPA。设备验证范围见对应 Release。 |
 
 ## 使用边界
 
@@ -43,4 +49,4 @@ Windows x64 Release 位于 `build/windows/x64/runner/Release/`，启动其中的
 
 ## 许可
 
-BiLiMusic 项目许可尚未选定。依赖、字体、素材与原生运行库的来源、各自许可和分发条件见[第三方材料说明](THIRD_PARTY_NOTICES.md)。
+BiLiMusic 自有代码采用 [MIT 许可证](LICENSE)。依赖、字体、素材与原生运行库的来源和条款见[第三方材料说明](THIRD_PARTY_NOTICES.md)。

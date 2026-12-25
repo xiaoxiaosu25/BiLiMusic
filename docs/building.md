@@ -19,8 +19,8 @@ node scripts/workspace.mjs build windows
 
 ## iOS / iPadOS
 
-- 构建、签名和导出需要 macOS 与 Xcode；真机安装和签名分发还需要 Apple 开发者团队、签名证书、描述文件，包含 CarPlay 时描述文件需具备 `com.apple.developer.carplay-audio` 权限（需 Apple 审批）。
-- 在仓库根目录运行 `node scripts/workspace.mjs build ios-ipa --unsigned` 生成未签名验证包，仅用于本地构建验证，不作为发布制品。按选定渠道使用 `--signed`（默认导出）或 `--ad-hoc`；通过仓库外受保护的 xcconfig 环境变量 `XCODE_XCCONFIG_FILE` 提供签名设置（如 `DEVELOPMENT_TEAM`、`CODE_SIGN_STYLE`、`PROVISIONING_PROFILE_SPECIFIER`），不要把密钥、描述文件或私有配置提交到仓库。缺少签名配置时，签名导出会在调用 Flutter 前明确失败，不回退未签名包。
+- GitHub Releases 的未签名 IPA 使用 macOS 与 Xcode 构建。在仓库根目录运行 `node scripts/workspace.mjs get` 和 `node scripts/workspace.mjs build ios-ipa --unsigned --no-carplay`，也可以运行 [GitHub Actions 构建](../.github/workflows/build-ios.yml)。在 iPhone 或 iPad 安装前需要自行签名。
+- 需要导出已签名的 IPA 时，按选定渠道使用 `--signed` 或 `--ad-hoc`，通过 `XCODE_XCCONFIG_FILE` 指向仓库外的 Xcode 签名配置。包含 CarPlay 的签名包需要 Apple 批准的 `com.apple.developer.carplay-audio` 权限。缺少签名设置会在构建前报错。
 - 当前 Bundle ID 为 `app.bilimusic.bilimusic`，版本号与构建号取自 `pubspec.yaml` 的 `FLUTTER_BUILD_NAME`/`FLUTTER_BUILD_NUMBER`，最低 iOS 15.0，设备族为 iPhone 与 iPad（`TARGETED_DEVICE_FAMILY = 1,2`）。`Runner.entitlements` 包含 CarPlay 音频 entitlement，`--no-carplay` 切换为 `Runner-NoCarPlay.entitlements`。默认产物位于 `artifacts/ios-ipa/`，文件名包含版本、架构、配置、是否 unsigned/nocarplay 与时间戳。
 
 ## 目录与备份

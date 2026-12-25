@@ -1,0 +1,77 @@
+name: Build unsigned iOS IPA
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    name: iOS and iPadOS arm64
+    runs-on: macos-26
+    timeout-minutes: 40
+    env:
+      FLUTTER_SUPPRESS_ANALYTICS: 'true'
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.15.0'
+          package-manager-cache: false
+
+      - name: Install Flutter SDK
+        run: |
+          version="$(tr -d '[:space:]' < .flutter-version)"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo '.flutter-version must contain one stable version number.'
+            exit 1
+          fi
+          file="flutter_macos_arm64_${version}-stable.zip"
+          url="https://storage.googleapis.com/flutter_infra_release/releases/stable/macos/$file"
+          curl --fail --silent --show-error --retry 3 --output "$RUNNER_TEMP/$file" "$url"
+          ditto -x -k "$RUNNER_TEMP/$file" "$RUNNER_TEMP"
+          rm -f "$RUNNER_TEMP/$file"
+          test -x "$RUNNER_TEMP/flutter/bin/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+
+      - name: Build unsigned IPA
+        run: |
+          xcodebuild -version
+          node scripts/workspace.mjs get
+          node scripts/workspace.mjs build ios-ipa --unsigned --no-carplay \
+            --output-name=BiLiMusic-iOS-arm64-unsigned.ipa
+
+      - name: Verify IPA contents
+        run: |
+          ipa=artifacts/ios-ipa/BiLiMusic-iOS-arm64-unsigned.ipa
+          temp="$(mktemp -d "$RUNNER_TEMP/bilimusic-ipa.XXXXXX")"
+          unzip -tq "$ipa"
+          unzip -q "$ipa" -d "$temp"
+          app="$temp/Payload/Runner.app"
+          plist=/usr/libexec/PlistBuddy
+          bundle_id="$("$plist" -c 'Print :CFBundleIdentifier' "$app/Info.plist")"
+          version="$("$plist" -c 'Print :CFBundleShortVersionString' "$app/Info.plist")"
+          build="$("$plist" -c 'Print :CFBundleVersion' "$app/Info.plist")"
+          executable="$("$plist" -c 'Print :CFBundleExecutable' "$app/Info.plist")"
+          source_version="$(awk '/^version:/ {print $2; exit}' pubspec.yaml)"
+          expected_version="${source_version%+*}"
+          test "$bundle_id" = app.bilimusic.bilimusic
+          test "$version" = "$expected_version" || test "$version" = "${expected_version%%-*}"
+          test "$build" = "${source_version##*+}"
+          test "$(lipo -archs "$app/$executable")" = arm64
+          test ! -e "$app/embedded.mobileprovision"
+          printf 'IPA: %s (%s), arm64, no embedded provisioning profile\n' "$version" "$build"
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          path: artifacts/ios-ipa/BiLiMusic-iOS-arm64-unsigned.ipa
+          name: BiLiMusic-iOS-arm64-unsigned
+          if-no-files-found: error

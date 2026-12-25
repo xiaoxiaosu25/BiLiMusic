@@ -38,8 +38,8 @@ function signingConfigurationError({root, options}) {
   return 'Signed iOS IPA export requires an Apple development team and provisioning profile. ' +
     'Set XCODE_XCONFIG_FILE to a protected xcconfig outside the repository (for example with ' +
     'DEVELOPMENT_TEAM, CODE_SIGN_STYLE and PROVISIONING_PROFILE_SPECIFIER), or configure ' +
-    'DEVELOPMENT_TEAM in the Xcode project. Use --unsigned only for local build verification; ' +
-    'unsigned IPAs are not distribution artifacts.';
+    'DEVELOPMENT_TEAM in the Xcode project. For an IPA that users sign themselves, use ' +
+    '--unsigned --no-carplay.';
 }
 
 export function buildIosIpa({root, paths, plan, flutterInvocation}) {
