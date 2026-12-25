@@ -44,8 +44,12 @@ jobs:
       - name: Build unsigned IPA
         run: |
           xcodebuild -version
+          source_version="$(awk '/^version:/ {print $2; exit}' pubspec.yaml)"
+          marketing_version="${source_version%+*}"
+          build_name="${marketing_version%%-*}"
           node scripts/workspace.mjs get
           node scripts/workspace.mjs build ios-ipa --unsigned --no-carplay \
+            "--build-name=$build_name" "--build-number=${source_version##*+}" \
             --output-name=BiLiMusic-iOS-arm64-unsigned.ipa
 
       - name: Verify IPA contents
@@ -62,12 +66,13 @@ jobs:
           executable="$("$plist" -c 'Print :CFBundleExecutable' "$app/Info.plist")"
           source_version="$(awk '/^version:/ {print $2; exit}' pubspec.yaml)"
           expected_version="${source_version%+*}"
+          architecture="$(lipo -archs "$app/$executable")"
+          printf 'IPA: %s %s (%s), %s\n' "$bundle_id" "$version" "$build" "$architecture"
           test "$bundle_id" = app.bilimusic.bilimusic
-          test "$version" = "$expected_version" || test "$version" = "${expected_version%%-*}"
+          test "$version" = "${expected_version%%-*}"
           test "$build" = "${source_version##*+}"
-          test "$(lipo -archs "$app/$executable")" = arm64
+          test "$architecture" = arm64
           test ! -e "$app/embedded.mobileprovision"
-          printf 'IPA: %s (%s), arm64, no embedded provisioning profile\n' "$version" "$build"
 
       - name: Upload IPA
         uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
