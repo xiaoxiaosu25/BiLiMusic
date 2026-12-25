@@ -61,7 +61,8 @@ EOF
 meson setup "$work/build" "$work/mpv-$mpv_version" \
   --cross-file "$work/windows-cross.ini" --buildtype=release \
   --auto-features=disabled --prefer-static \
-  -Dlibmpv=true -Dcplayer=false -Dgpl=false -Dwin32-internal-pthreads=enabled -Dwasapi=enabled
+  -Dlibmpv=true -Dcplayer=false -Dgpl=false -Dgl=disabled -Dlua=disabled \
+  -Dstdatomic=enabled -Dwin32-internal-pthreads=enabled -Dwasapi=enabled
 meson compile -C "$work/build"
 test -s "$work/build/libmpv-2.dll"
 "$target-strip" --strip-unneeded "$work/build/libmpv-2.dll"
